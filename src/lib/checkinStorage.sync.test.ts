@@ -11,11 +11,21 @@ import {
   type PendingSyncOp,
 } from './checkinStorage';
 import { blankCheckIn } from './canonicalData';
+
+// Tombstone reads (wipe generation guard) hit lib/db; stub it so the
+// queue tests never touch Firestore.
+vi.mock('./db', () => ({
+  getUserDoc: async () => null,
+}));
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 
 describe('pending sync queue', () => {
   beforeAll(() => installFakeIndexedDb());
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCheckInCache('user-a');
+    clearCheckInCache('user-b');
+  });
 
   it('coalesces writes to the same document, delete wins last', async () => {
     await enqueuePendingSync('user-a', [
@@ -96,6 +106,70 @@ describe('pending sync queue', () => {
     expect(state.queue).toEqual([]);
   });
 
+  it('poison op is quarantined after permanent failures, rest flush', async () => {
+    await enqueuePendingSync('user-a', [
+      {
+        collection: 'routineItems',
+        docId: 'bad',
+        kind: 'replace',
+        data: { updatedAt: 0 },
+      },
+      {
+        collection: 'dailyCheckins',
+        docId: '2026-12-20',
+        kind: 'upsert',
+        data: {},
+      },
+    ]);
+    const writer = vi.fn(async (op: PendingSyncOp) => {
+      if (op.docId === 'bad') {
+        throw Object.assign(new Error('denied'), {
+          code: 'permission-denied',
+        });
+      }
+    });
+    // Attempts 1-4: stops at the poison op, order preserved
+    // (permission-denied dead-letters after 5 attempts).
+    for (let i = 0; i < 4; i += 1) {
+      await expect(processPendingSync('user-a', writer)).resolves.toBe(2);
+    }
+    // Attempt 5: dead-lettered, the check-in behind it flushes.
+    await expect(processPendingSync('user-a', writer)).resolves.toBe(0);
+    const state = await readPendingSync('user-a');
+    expect(state.queue).toEqual([]);
+    expect(state.deadLetter?.map((op) => op.id)).toEqual(['routineItems/bad']);
+    // Re-enqueueing the same document supersedes the parked op.
+    await enqueuePendingSync('user-a', [
+      {
+        collection: 'routineItems',
+        docId: 'bad',
+        kind: 'replace',
+        data: { updatedAt: 5 },
+      },
+    ]);
+    expect((await readPendingSync('user-a')).deadLetter).toEqual([]);
+  });
+
+  it('transient failures never quarantine, however often they retry', async () => {
+    await enqueuePendingSync('user-a', [
+      {
+        collection: 'dailyCheckins',
+        docId: '2026-12-20',
+        kind: 'upsert',
+        data: {},
+      },
+    ]);
+    const offline = vi.fn(async () => {
+      throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    });
+    for (let i = 0; i < 5; i += 1) {
+      await expect(processPendingSync('user-a', offline)).resolves.toBe(1);
+    }
+    const state = await readPendingSync('user-a');
+    expect(state.queue[0].attempts).toBe(5);
+    expect(state.deadLetter ?? []).toEqual([]);
+  });
+
   it('delete tombstone persists until cleared', async () => {
     await recordDeletedCheckinDate('user-a', '2026-12-20', 1234);
     expect((await readPendingSync('user-a')).deletedCheckinDates).toEqual({
@@ -103,6 +177,62 @@ describe('pending sync queue', () => {
     });
     await clearDeletedCheckinDate('user-a', '2026-12-20');
     expect((await readPendingSync('user-a')).deletedCheckinDates).toEqual({});
+  });
+
+  it('permanently rejected op dead-letters and later ops still flush', async () => {
+    await enqueuePendingSync('user-a', [
+      {
+        collection: 'plans',
+        docId: 'safety-plan',
+        kind: 'upsert',
+        data: { createdAt: 1 },
+      },
+      { collection: 'episodes', docId: 'e1', kind: 'upsert', data: {} },
+    ]);
+    const written: string[] = [];
+    const remaining = await processPendingSync('user-a', async (op) => {
+      if (op.collection === 'plans') {
+        throw Object.assign(new Error('bad shape'), {
+          code: 'firestore/invalid-argument',
+        });
+      }
+      written.push(op.id);
+    });
+    expect(remaining).toBe(0);
+    expect(written).toEqual(['episodes/e1']);
+    const state = await readPendingSync('user-a');
+    expect(state.queue).toEqual([]);
+    expect(state.deadLetter).toHaveLength(1);
+    expect(state.deadLetter?.[0]).toMatchObject({
+      collection: 'plans',
+      code: 'invalid-argument',
+    });
+  });
+
+  it('permission-denied dead-letters only after repeated attempts; offline never', async () => {
+    await enqueuePendingSync('user-c', [
+      { collection: 'episodes', docId: 'e1', kind: 'upsert', data: {} },
+    ]);
+    const denied = async () => {
+      throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+    };
+    for (let i = 0; i < 4; i += 1) {
+      expect(await processPendingSync('user-c', denied)).toBe(1);
+    }
+    expect((await readPendingSync('user-c')).deadLetter ?? []).toEqual([]);
+    expect(await processPendingSync('user-c', denied)).toBe(0);
+    expect((await readPendingSync('user-c')).deadLetter).toHaveLength(1);
+
+    await enqueuePendingSync('user-d', [
+      { collection: 'episodes', docId: 'e2', kind: 'upsert', data: {} },
+    ]);
+    const offline = async () => {
+      throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    };
+    for (let i = 0; i < 8; i += 1) {
+      expect(await processPendingSync('user-d', offline)).toBe(1);
+    }
+    expect((await readPendingSync('user-d')).deadLetter ?? []).toEqual([]);
   });
 
   it('clearing the cache prevents resurrection after storage removal', async () => {

@@ -28,6 +28,18 @@
  * state lands so mounted screens re-render with the real contacts.
  */
 import { PREDEFINED_HELPLINES, type Helpline } from '../data/helplines';
+
+/** Days after which a verified helpline listing is labelled possibly stale. */
+export const HELPLINE_STALE_AFTER_DAYS = 180;
+
+export function isHelplineStale(
+  verifiedOn: string,
+  now: number = Date.now(),
+): boolean {
+  const checked = Date.parse(verifiedOn);
+  if (!Number.isFinite(checked)) return true;
+  return now - checked > HELPLINE_STALE_AFTER_DAYS * 86_400_000;
+}
 import {
   DATA_SCOPE_CHANGED_EVENT,
   alwaysScopedKey,

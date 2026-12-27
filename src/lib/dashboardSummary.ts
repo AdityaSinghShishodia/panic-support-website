@@ -10,9 +10,14 @@
  * ./streak are the single implementation; do not re-implement them here.
  */
 import type { DailyCheckIn } from './checkin';
+import {
+  dedupeEpisodes,
+  episodeLocalDate,
+  isPanicEpisode,
+  type EpisodeWithId,
+} from './canonicalData';
 import { localDateKey, streakOf } from './streak';
 import type {
-  Episode,
   MoodLog,
   PracticeSession,
   SleepLog,
@@ -65,7 +70,8 @@ export interface DashboardSummaryInput {
   sleepLogs: readonly SleepLog[];
   sessions: readonly PracticeSession[];
   records: readonly ThoughtRecord[];
-  episodes: readonly Episode[];
+  /** Raw episode docs (with ids); canonicalised inside. */
+  episodes: readonly EpisodeWithId[];
 }
 
 /** Latest entry per local date; ties go to the later array element. */
@@ -163,7 +169,14 @@ export function summarizeDashboard(
   };
   input.sessions.forEach((s) => addTs(s.createdAt));
   input.records.forEach((r) => addTs(r.createdAt));
-  input.episodes.forEach((e) => addTs(e.createdAt));
+  // Canonical episode rule (same as tracker/report): de-duplicated,
+  // only classification 'yes' counts as panic, bucketed by the local
+  // date the episode belongs to — not raw docs by createdAt.
+  const panic = dedupeEpisodes(input.episodes).filter(isPanicEpisode);
+  panic.forEach((e) => {
+    const key = episodeLocalDate(e);
+    if (key) activeDays.add(key);
+  });
   input.moods.forEach((m) => addTs(m.createdAt));
   sleepByDate.forEach((_log, date) => activeDays.add(date));
   checkinByDate.forEach((_checkin, date) => activeDays.add(date));
@@ -180,9 +193,9 @@ export function summarizeDashboard(
     practicesByDay.set(key, (practicesByDay.get(key) ?? 0) + 1);
   });
   const episodesByDay = new Map<string, number>();
-  input.episodes.forEach((e) => {
-    const key = localDateKey(new Date(e.createdAt));
-    episodesByDay.set(key, (episodesByDay.get(key) ?? 0) + 1);
+  panic.forEach((e) => {
+    const key = episodeLocalDate(e);
+    if (key) episodesByDay.set(key, (episodesByDay.get(key) ?? 0) + 1);
   });
 
   const last7: DashboardDay[] = [];

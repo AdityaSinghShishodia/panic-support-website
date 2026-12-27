@@ -283,52 +283,73 @@ describe('runLearningAi', () => {
   });
 
   it('times out a silent model and moves to the next instead of hanging', async () => {
-    const { calls, fetchFn } = hangingFetch();
-    const started = Date.now();
-    const result = await runLearningAi({
-      kind: 'summary',
-      outputLang: 'en',
-      sourceText: 'Some text.',
-      fetchFn,
-      timeouts: { firstResponseMs: 30, idleMs: 30, attemptTotalMs: 200 },
-    });
-    expect(result.usedOffline).toBe(true);
-    expect(result.attempts).toHaveLength(5);
-    expect(calls).toHaveLength(5);
-    expect(Date.now() - started).toBeLessThan(5_000);
+    vi.useFakeTimers();
+    try {
+      const { calls, fetchFn } = hangingFetch();
+      const started = Date.now();
+      const run = runLearningAi({
+        kind: 'summary',
+        outputLang: 'en',
+        sourceText: 'Some text.',
+        fetchFn,
+        timeouts: { firstResponseMs: 30, idleMs: 30, attemptTotalMs: 200 },
+      });
+      // 5 attempts x 30 ms first-response budget, in fake time.
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await run;
+      expect(result.usedOffline).toBe(true);
+      expect(result.attempts).toHaveLength(5);
+      expect(calls).toHaveLength(5);
+      expect(Date.now() - started).toBeLessThanOrEqual(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops the whole chain at the overall deadline', async () => {
-    const { fetchFn } = hangingFetch();
-    const result = await runLearningAi({
-      kind: 'summary',
-      outputLang: 'en',
-      sourceText: 'Some text.',
-      fetchFn,
-      timeouts: {
-        firstResponseMs: 100,
-        idleMs: 100,
-        attemptTotalMs: 4_000,
-        overallMs: 4_300,
-      },
-    });
-    expect(result.stopped).toBe('deadline');
-    expect(result.text).toBe('');
+    vi.useFakeTimers();
+    try {
+      const { fetchFn } = hangingFetch();
+      const run = runLearningAi({
+        kind: 'summary',
+        outputLang: 'en',
+        sourceText: 'Some text.',
+        fetchFn,
+        timeouts: {
+          firstResponseMs: 100,
+          idleMs: 100,
+          attemptTotalMs: 4_000,
+          overallMs: 4_300,
+        },
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await run;
+      expect(result.stopped).toBe('deadline');
+      expect(result.text).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports a user cancel instead of an offline fallback', async () => {
-    const { fetchFn } = hangingFetch();
-    const controller = new AbortController();
-    const run = runLearningAi({
-      kind: 'translate',
-      outputLang: 'bn',
-      sourceText: 'Some text.',
-      fetchFn,
-      signal: controller.signal,
-    });
-    setTimeout(() => controller.abort(), 20);
-    const result = await run;
-    expect(result.stopped).toBe('cancelled');
-    expect(result.text).toBe('');
+    vi.useFakeTimers();
+    try {
+      const { fetchFn } = hangingFetch();
+      const controller = new AbortController();
+      const run = runLearningAi({
+        kind: 'translate',
+        outputLang: 'bn',
+        sourceText: 'Some text.',
+        fetchFn,
+        signal: controller.signal,
+      });
+      setTimeout(() => controller.abort(), 20);
+      await vi.advanceTimersByTimeAsync(100);
+      const result = await run;
+      expect(result.stopped).toBe('cancelled');
+      expect(result.text).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

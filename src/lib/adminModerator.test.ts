@@ -18,7 +18,9 @@ const firestoreMocks = vi.hoisted(() => ({
   collection: vi.fn((...args: unknown[]) => ({ kind: 'collection', args })),
   deleteDoc: vi.fn(),
   doc: vi.fn((...args: unknown[]) => ({ kind: 'doc', args })),
-  getCountFromServer: vi.fn(),
+  Timestamp: {
+    fromMillis: vi.fn((ms: number) => ({ kind: 'timestamp', ms, toMillis: () => ms })),
+  },
   getDoc: vi.fn(),
   getDocs: vi.fn(),
   orderBy: vi.fn((...args: unknown[]) => ({ kind: 'orderBy', args })),
@@ -163,6 +165,8 @@ describe('listModerators', () => {
       displayName: '',
       appointedBy: '',
       appointedAt: 300,
+      expiresAt: 0,
+      scopes: [],
     });
   });
 });
@@ -180,6 +184,9 @@ describe('appointModerator', () => {
     expect(entry.displayName).toBe('Mod Name');
     expect(entry.appointedBy).toBe('admin-uid');
     expect(entry.appointedAt).toBeGreaterThan(0);
+    // New grants always expire (default 90 days) and are content-scoped.
+    expect(entry.expiresAt).toBe(entry.appointedAt + 90 * 86_400_000);
+    expect(entry.scopes).toEqual(['content']);
     expect(firestoreMocks.doc).toHaveBeenCalledWith(
       { kind: 'db' },
       'moderators',
@@ -187,7 +194,11 @@ describe('appointModerator', () => {
     );
     expect(firestoreMocks.setDoc).toHaveBeenCalledWith(
       { kind: 'doc', args: [{ kind: 'db' }, 'moderators', 'mod@example.com'] },
-      entry,
+      expect.objectContaining({
+        email: 'mod@example.com',
+        scopes: ['content'],
+        expiresAt: expect.objectContaining({ kind: 'timestamp' }),
+      }),
     );
   });
 
@@ -244,7 +255,10 @@ describe('checkOwnModeratorStatus', () => {
   });
 
   it('reads own normalized doc and reports existence', async () => {
-    firestoreMocks.getDoc.mockResolvedValue({ exists: () => true });
+    firestoreMocks.getDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({}),
+    });
     await expect(
       checkOwnModeratorStatus({
         email: ' Mod@Example.com ',
@@ -308,7 +322,10 @@ describe('resolveAdminRole', () => {
   });
 
   it('verified moderator / non-moderator / signed-out', async () => {
-    firestoreMocks.getDoc.mockResolvedValue({ exists: () => true });
+    firestoreMocks.getDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({}),
+    });
     await expect(
       resolveAdminRole({
         email: 'mod@example.com',

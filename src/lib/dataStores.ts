@@ -141,6 +141,8 @@ export type LocalStoreKind =
   | 'encrypted-emergency-contacts'
   | 'encrypted-routine'
   | 'encrypted-support-messages'
+  | 'encrypted-journal-draft'
+  | 'encrypted-guest-safety-plan'
   | 'pending-sync'
   | 'json'
   | 'string'
@@ -231,9 +233,25 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // In-progress CBT draft (lib/journalDraft.ts): AES-GCM encrypted
+    // envelope under the always-scoped key psw_journal_draft_<scope>
+    // (pre-encryption plain JSON migrates on read). The legacy
+    // unscoped key is in LEGACY_LOCAL_KEYS below.
     id: 'journalDraft',
-    kind: 'json',
+    kind: 'encrypted-journal-draft',
     key: always('psw_journal_draft'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Guest safety plan (lib/safetyPlan.ts): AES-GCM encrypted,
+    // device-local, guest scope only — a signed-in user's plan lives
+    // in Firestore `plans`, so the key is null for uid scopes and a
+    // signed-in logout/wipe never touches the guest plan.
+    id: 'guestSafetyPlan',
+    kind: 'encrypted-guest-safety-plan',
+    key: (scope) => (scope ? null : 'psw_guest_safety_plan'),
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -281,6 +299,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'islamicComfortOptIn',
     kind: 'boolean',
     key: guestBase('psw_islamic_comfort_opt_in'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Self-selected faith/reflection path (#350, lib/faithChoice.ts):
+    // device-local only, never synced to Firestore (unlike the
+    // faithNotes a signed-in user explicitly saves). Registered so
+    // export/import/delete-all/logout cover the choice itself.
+    id: 'faithChoice',
+    kind: 'string',
+    key: guestBase('psw_faith_choice'),
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -411,6 +441,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Guest motivational-note preferences (components/MotivationalNotes):
+    // same guest-only pattern as the safety plan above.
+    id: 'guestMotivationalNotes',
+    kind: 'json',
+    key: (scope) => (scope ? null : 'psw_motivational_notes_guest'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
     // PIN throttling bookkeeping: wiped with the account, kept on
     // logout so signing out cannot reset the lockout counter.
     id: 'pinAttempts',
@@ -421,11 +461,75 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    id: 'pinLastActivity',
+    kind: 'device-only',
+    key: () => 'psw_pin_last_activity',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    // Remember-me choice (lib/authPersistence): device preference,
+    // not account data; survives logout so the choice sticks.
+    id: 'authPersistenceChoice',
+    kind: 'device-only',
+    key: () => 'psw_auth_persistence',
+    exportable: false,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    // Emergency quick-action auto-email cooldown (timestamp only, no
+    // recipient data): never exported, cleared on wipe and logout so
+    // delete-all leaves no trace of the last emergency email attempt.
+    id: 'emergencyEmailCooldown',
+    kind: 'device-only',
+    key: always('psw_emergency_email_cooldown'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'verifyResendAt',
     kind: 'device-only',
     key: () => 'psw_verify_resend_at',
     exportable: false,
     clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    // Guest motivational-note prefs (components/MotivationalNotes.tsx).
+    // Signed-in prefs live in Firestore settings/motivational-notes, so
+    // this key exists for the guest scope only: key() is null for a uid
+    // so a signed-in export/wipe/logout never touches guest prefs.
+    id: 'motivationalNotesGuest',
+    kind: 'json',
+    key: (scope) => (scope ? null : 'psw_motivational_notes_guest'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    // Header day/night theme pair (components/AppHeader.tsx): device
+    // preference like appearance/language, exported with them and kept
+    // across wipe/logout.
+    id: 'headerThemePair',
+    kind: 'json',
+    key: () => 'psw_header_theme_pair',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    // "Continue as guest" flag (lib/guestMode.ts): device state, not
+    // user data. Registered so the registry is complete; never
+    // exported, and kept across wipe/logout so the device stays in
+    // the shell the user chose.
+    id: 'guestMode',
+    kind: 'device-only',
+    key: () => 'psw_guest_mode',
+    exportable: false,
+    clearOnWipe: false,
     clearOnLogout: false,
   },
   {
@@ -518,29 +622,26 @@ export async function clearMemoryCaches(
     import('./trustedContacts').then((m) => m.clearTrustedContactsCache(scope)),
     import('./supportMessages').then((m) => m.clearSupportMessagesCache(scope)),
     import('./checkinStorage').then((m) => m.clearCheckInCache(scope)),
+    import('./apiKeyStorage').then((m) => m.clearApiKeyCache(scope)),
     import('./emergencyContacts').then((m) =>
       m.clearEmergencyContactsCache(scope),
     ),
-    import('./routine').then(async (m) => {
+    import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
+    import('./safetyPlan').then((m) => {
+      if (!scope) m.clearGuestSafetyPlanCache();
+    }),
+    import('./routine').then((m) => {
       m.clearRoutineCache(scope);
-      // On wipe, strip queued routine writes so delete-all cannot
-      // be undone by a pending op flushing afterwards. On logout the
-      // encrypted queue is retained (like check-ins) so unsynced
-      // rows still reach the account on next sign-in; the local
-      // cache itself is cleared above.
-      if (scope && reason === 'wipe') {
-        const { readPendingSync, writePendingSync } =
-          await import('./checkinStorage');
-        const state = await readPendingSync(scope);
-        const queue = state.queue.filter(
-          (op) =>
-            op.collection !== 'routineItems' && op.collection !== 'routineLog',
-        );
-        if (queue.length !== state.queue.length) {
-          state.queue = queue;
-          await writePendingSync(scope, state);
-        }
-      }
+      // The pending-sync queue is deliberately NOT touched here. On
+      // wipe clearLocalData has already removed its key and
+      // clearCheckInCache (above) drops the in-memory copy + bumps
+      // the write generation, so no queued op can flush afterwards.
+      // The old code re-read the queue from memory here, stripped
+      // only routine ops and re-wrote the rest — resurrecting the
+      // just-wiped check-in/episode ops. On logout the encrypted
+      // queue is retained (like check-ins) so unsynced rows still
+      // reach the account on next sign-in.
+      void reason;
     }),
     ...[...registeredCacheClearers.values()].map(async (clear) => {
       await clear(scope);
@@ -567,6 +668,19 @@ export async function clearLocalData(
   for (const store of LOCAL_STORES) {
     const clear = reason === 'wipe' ? store.clearOnWipe : store.clearOnLogout;
     if (!clear) continue;
+    // A guest delete-all removes guest-scope data only. Device-only
+    // stores (PIN lock/attempts, public caches, resend stamp) belong
+    // to the device/account, not the guest: a guest must not be able
+    // to remove the PIN lock or reset its lockout counter. Every
+    // registered guest store is scope-keyed, so registry-driven
+    // guest wipe still covers stores added later (e.g. a registered
+    // guest safety plan).
+    if (scope === null && reason === 'wipe' && store.kind === 'device-only') {
+      continue;
+    }
+    if (scope === null && reason === 'wipe' && store.id === 'pinLock') {
+      continue;
+    }
     const k = store.key(scope);
     if (k) keys.push(k);
     // Active-slot stores also have a working copy in the unscoped key
@@ -587,10 +701,16 @@ export async function clearLocalData(
         const k = localStorage.key(i);
         if (
           k &&
-          (k.startsWith('psw_rate_') ||
-            k === 'psw_pin_attempts' ||
-            k === 'psw_verify_resend_at' ||
-            k.startsWith('psw_latest_articles'))
+          // Journal drafts are transient and unsynced: a delete-all
+          // leaves no scope's draft (incl. pre-encryption plaintext
+          // from an account that never returns) on the device.
+          // Guest wipe keeps rate/PIN/resend bookkeeping (device state).
+          (k.startsWith('psw_journal_draft_') ||
+            (scope !== null &&
+              (k.startsWith('psw_rate_') ||
+                k === 'psw_pin_attempts' ||
+                k === 'psw_verify_resend_at' ||
+                k.startsWith('psw_latest_articles'))))
         ) {
           extra.push(k);
         }
@@ -600,11 +720,19 @@ export async function clearLocalData(
       /* ignore */
     }
     try {
-      sessionStorage.removeItem('psw_pin_unlocked');
+      if (scope !== null) sessionStorage.removeItem('psw_pin_unlocked');
     } catch {
       /* ignore */
     }
   }
+  // Invalidate the API key's memory cache and any in-flight encrypt
+  // BEFORE removing its slot, so a late async write cannot resurrect
+  // a wiped/logged-out key after the removal below.
+  await import('./apiKeyStorage')
+    .then((m) => m.clearApiKeyCache(scope))
+    .catch(() => {
+      /* module unavailable: slot removal below still applies */
+    });
   removeKeys(keys);
   await clearMemoryCaches(scope, reason);
   try {
@@ -615,9 +743,50 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event('psw-routine-changed'));
+    window.dispatchEvent(new Event('psw-faith-choice-changed'));
   } catch {
     /* non-DOM */
   }
+}
+
+/**
+ * Signed-in stores that exist ONLY on this device (never synced):
+ * signing out clears them (registry policy), so the sign-out flow
+ * warns first when any hold data instead of silently destroying
+ * drama reflections, a journal draft, learning progress, toolbox
+ * pins or chat prefs. Returns the ids present for the scope.
+ */
+export const LOCAL_ONLY_STORE_IDS = [
+  'dramaReflections',
+  'dramaRecent',
+  'journalDraft',
+  'learningProgress',
+  'toolbox',
+  'islamicComfortOptIn',
+  'chatProvider',
+  'keylessModel',
+  'openrouterModel',
+] as const;
+
+export function localOnlyStoresPresent(scope: DataScope): string[] {
+  if (!scope) return [];
+  const present: string[] = [];
+  for (const store of LOCAL_STORES) {
+    if (!(LOCAL_ONLY_STORE_IDS as readonly string[]).includes(store.id)) {
+      continue;
+    }
+    const k = store.key(scope);
+    if (!k) continue;
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw !== null && raw !== '' && raw !== '[]' && raw !== '{}') {
+        present.push(store.id);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  return present;
 }
 
 /* ------------------------------------------------------------------ */
@@ -659,7 +828,15 @@ export interface DataTombstones {
 export type ImportRow = Record<string, unknown>;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_ROWS = 5000;
+/**
+ * Total Firestore rows accepted in one backup. Export is unbounded
+ * and import writes in 400-op batches, so the cap only guards
+ * against pathological files — it must stay well above what a
+ * long-lived account (years of check-ins + chat) legitimately
+ * exports, or the app produces backups it cannot restore.
+ */
+export const MAX_IMPORT_ROWS = 50000;
+const MAX_ROWS = MAX_IMPORT_ROWS;
 // Aligned with the plans.body schema cap: a smaller cap here made a
 // legitimately exported long safety plan un-importable.
 const MAX_STRING = 100000;
@@ -1047,6 +1224,14 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
     case 'string':
     case 'active-slot':
       if (typeof value !== 'string' || value.length > 500) bad();
+      if (
+        store.id === 'faithChoice' &&
+        !['islam', 'hinduism', 'christianity', 'secular'].includes(
+          value as string,
+        )
+      ) {
+        bad();
+      }
       return;
     case 'device-only': {
       // Device prefs export as their raw stored string.
@@ -1147,6 +1332,27 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         ) {
           bad();
         }
+      }
+      return;
+    }
+    case 'encrypted-journal-draft':
+    case 'encrypted-guest-safety-plan': {
+      if (!isPlainObject(value)) bad();
+      const fields =
+        store.kind === 'encrypted-journal-draft'
+          ? [
+              'situation',
+              'automaticThought',
+              'evidenceFor',
+              'evidenceAgainst',
+              'alternativeThought',
+              'balancedResponse',
+              'nextAction',
+            ]
+          : ['steps', 'contacts', 'emergency'];
+      for (const field of fields) {
+        const v = (value as Record<string, unknown>)[field];
+        if (v !== undefined && typeof v !== 'string') bad();
       }
       return;
     }
@@ -1314,10 +1520,17 @@ function readRaw(key: string | null): string | null {
  * exported. This is what makes export v2 complete: Drama
  * reflections, local prefs and local-only check-ins included.
  */
-export async function exportLocalData(
+export interface ExportLocalReport {
+  data: Record<string, unknown>;
+  /** Store ids omitted because they could not be read/decoded. */
+  failedStores: string[];
+}
+
+export async function exportLocalDataWithReport(
   scope: DataScope,
-): Promise<Record<string, unknown>> {
+): Promise<ExportLocalReport> {
   const out: Record<string, unknown> = {};
+  const failedStores: string[] = [];
   for (const store of LOCAL_STORES) {
     if (!store.exportable) continue;
     // One corrupt/unreadable store must not fail the whole export:
@@ -1363,6 +1576,22 @@ export async function exportLocalData(
           if (messages.length) out[store.id] = messages;
           break;
         }
+        case 'encrypted-journal-draft': {
+          const { readJournalDraftAsync, isJournalDraftEmpty } =
+            await import('./journalDraft');
+          const draft = await readJournalDraftAsync(scope);
+          if (!isJournalDraftEmpty(draft)) out[store.id] = draft;
+          break;
+        }
+        case 'encrypted-guest-safety-plan': {
+          if (!scope) {
+            const { loadGuestSafetyPlanAsync, isSafetyPlanEmpty } =
+              await import('./safetyPlan');
+            const plan = await loadGuestSafetyPlanAsync();
+            if (!isSafetyPlanEmpty(plan)) out[store.id] = plan;
+          }
+          break;
+        }
         case 'active-slot': {
           // Model lives in the active slot while this scope is active,
           // otherwise in its per-scope stash.
@@ -1379,7 +1608,9 @@ export async function exportLocalData(
             try {
               out[store.id] = JSON.parse(raw) as unknown;
             } catch {
-              /* corrupt local value: omit rather than export garbage */
+              // Corrupt local value: omit rather than export garbage,
+              // but report it so the export is not called complete.
+              failedStores.push(store.id);
             }
           }
           break;
@@ -1396,10 +1627,18 @@ export async function exportLocalData(
         }
       }
     } catch {
-      /* corrupt store omitted rather than failing the export */
+      // One unreadable store must not fail the whole export, but it
+      // must not be silent either: callers surface failedStores.
+      failedStores.push(store.id);
     }
   }
-  return out;
+  return { data: out, failedStores };
+}
+
+export async function exportLocalData(
+  scope: DataScope,
+): Promise<Record<string, unknown>> {
+  return (await exportLocalDataWithReport(scope)).data;
 }
 
 function writeRaw(key: string | null, value: string): void {
@@ -1435,6 +1674,9 @@ export async function importLocalData(
   for (const [id, value] of Object.entries(local)) {
     const store = byId.get(id);
     if (!store || !store.exportable) continue;
+    // Guest-only stores (key null for a uid) are not adopted into an
+    // account on import, matching the registry scoping rule.
+    if (!store.key(scope)) continue;
     switch (store.kind) {
       case 'encrypted-checkins': {
         if (!Array.isArray(value))
@@ -1573,6 +1815,29 @@ export async function importLocalData(
         applied.push(id);
         break;
       }
+      case 'encrypted-journal-draft': {
+        if (!isRecord(value))
+          fail('The journal draft in the backup is malformed.');
+        // Written back through the encrypted store, never raw JSON.
+        const { writeJournalDraft, flushJournalDraftWrites } =
+          await import('./journalDraft');
+        writeJournalDraft(value as never, scope);
+        await flushJournalDraftWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-guest-safety-plan': {
+        if (!isRecord(value))
+          fail('The guest safety plan in the backup is malformed.');
+        if (!scope) {
+          const { saveGuestSafetyPlan, flushGuestSafetyPlanWrites } =
+            await import('./safetyPlan');
+          saveGuestSafetyPlan(value as never);
+          await flushGuestSafetyPlanWrites();
+          applied.push(id);
+        }
+        break;
+      }
       case 'json': {
         if (id === 'learningProgress' && isRecord(value)) {
           // Merge per-document progress; newer updatedAt wins per doc.
@@ -1653,12 +1918,32 @@ export async function importLocalData(
         }
     }
   }
+  // Keep the #350 faith choice and the legacy Islamic opt-in in
+  // step after a restore, whichever of the two the backup carried
+  // (an old backup has only the boolean; a new one has both).
+  if ('faithChoice' in local && typeof local.faithChoice === 'string') {
+    writeRaw(
+      scopedKey('psw_islamic_comfort_opt_in', scope),
+      String(local.faithChoice === 'islam'),
+    );
+  } else if ('islamicComfortOptIn' in local) {
+    if (local.islamicComfortOptIn === true) {
+      writeRaw(scopedKey('psw_faith_choice', scope), 'islam');
+    } else {
+      try {
+        localStorage.removeItem(scopedKey('psw_faith_choice', scope));
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }
   try {
     window.dispatchEvent(new Event('psw-contacts-changed'));
     window.dispatchEvent(new Event('psw-support-messages-changed'));
     window.dispatchEvent(new Event('psw-checkin-reminder-changed'));
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
+    window.dispatchEvent(new Event('psw-faith-choice-changed'));
     window.dispatchEvent(new Event(DATA_SCOPE_CHANGED_EVENT));
   } catch {
     /* non-DOM */

@@ -68,12 +68,18 @@ export default function SleepLogCard({
         await updateItem(uid, 'sleepLogs', todayEntry.id, {
           hours: parsed,
           quality,
+          // Canonical picking is by updatedAt: without the bump a
+          // stale check-in copy overwrites this edit on next save.
+          updatedAt: Date.now(),
+          localDate: todayKey,
         });
       } else {
         await addItem(uid, 'sleepLogs', {
           date: todayKey,
+          localDate: todayKey,
           hours: parsed,
           quality,
+          updatedAt: Date.now(),
         });
       }
       setSaved(true);
@@ -271,12 +277,8 @@ export default function SleepLogCard({
                               maxWidth: '72px',
                             }}
                           />
-                          {tr(
-                            `${row.sleep.hours}h`,
-                            `${row.sleep.hours} ঘণ্টা`,
-                          )}{' '}
-                          ·{' '}
-                          {t(`sleep.${row.sleep.quality}` as StringKey)}
+                          {tr(`${row.sleep.hours}h`, `${row.sleep.hours} ঘণ্টা`)}{' '}
+                          · {t(`sleep.${row.sleep.quality}` as StringKey)}
                         </span>
                       ) : (
                         <span aria-label={t('sleep.noEntry')}>—</span>

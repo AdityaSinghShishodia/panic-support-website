@@ -1,8 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { User } from "firebase/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { useAuth } from "./context/AuthContext";
+import {
+  __resetActiveDataScopeForTests,
+  activateDataScope,
+} from "./lib/dataStores";
+import {
+  clearRoutineCache,
+  readRoutineLog,
+  writeRoutineItems,
+} from "./lib/routine";
 
 vi.mock("./context/AuthContext", () => ({
   AuthProvider: ({ children }: { children: import("react").ReactNode }) =>
@@ -71,7 +80,63 @@ function setAuthState(state: Partial<ReturnType<typeof useAuth>> = {}) {
 describe("App", () => {
   beforeEach(() => {
     localStorage.clear();
+    __resetActiveDataScopeForTests();
+    clearRoutineCache(null);
+    clearRoutineCache("user-a");
     setAuthState();
+  });
+
+
+  function seedGuestMedicineDueNow() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    localStorage.setItem("psw_guest_mode", "1");
+    writeRoutineItems(
+      [
+        {
+          id: "guest-med-1",
+          name: "GuestSecretTablet",
+          type: "medicine",
+          times: [`${hh}:${mm}`],
+          food: null,
+          days: [],
+          enabled: true,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      null,
+      { sync: false },
+    );
+  }
+
+  it("due banner clears on scope change and logs nothing into the next scope", async () => {
+    seedGuestMedicineDueNow();
+    setAuthState({ loading: false });
+    render(<App />);
+    expect(
+      await screen.findByText("GuestSecretTablet", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    // Account switch / sign-in activates a new data scope: the
+    // previous scope's medicine name must leave the screen.
+    act(() => activateDataScope("user-a"));
+    expect(screen.queryByText("GuestSecretTablet")).not.toBeInTheDocument();
+    expect(readRoutineLog(null)).toHaveLength(0);
+    expect(readRoutineLog("user-a")).toHaveLength(0);
+  });
+
+  it("due banner Taken logs into the scope it fired in", async () => {
+    seedGuestMedicineDueNow();
+    setAuthState({ loading: false });
+    render(<App />);
+    expect(
+      await screen.findByText("GuestSecretTablet", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Taken" }));
+    expect(readRoutineLog(null)).toHaveLength(1);
+    expect(readRoutineLog(null)[0].status).toBe("taken");
+    expect(readRoutineLog("user-a")).toHaveLength(0);
   });
 
   it("shows the sign-in screen to signed-out visitors", () => {
@@ -289,7 +354,7 @@ describe("App", () => {
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Reach someone" })[0]);
+      fireEvent.click(screen.getAllByRole("button", { name: /More options — reach someone/ })[0]);
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).toHaveBeenCalledTimes(1);
 

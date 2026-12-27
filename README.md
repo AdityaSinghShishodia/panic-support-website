@@ -12,15 +12,15 @@
 
 ### [▶ Try the live app — anotherpanicattack.web.app](https://anotherpanicattack.web.app/)
 
-*Guest mode opens instantly: tap “I need help now” for calming tools without an account.*
+*Guest mode opens instantly — panic tools, games, helplines, hospitals, learning, chat, check-in and reminders without an account. Journal and episode history need sign-in so they stay private across devices.*
 
-[![Panic Support home screen](public/social-preview.png)](https://anotherpanicattack.web.app/)
+[![Panic Support logo](public/social-preview.png)](https://anotherpanicattack.web.app/)
 
 **⭐ If this helps you or someone you love, please [star the repo](https://github.com/hasan2733/panic-support-website) — it helps people in panic find it.**
 
 </div>
 
-> **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, please contact local emergency services or a trusted person.
+> **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, please contact local emergency services or a trusted person. In Bangladesh: call **999** first in immediate danger (free, 24/7). To talk to someone, **Kaan Pete Roi 09612-119911** (daily 3pm–3am, not 24/7; your operator may charge its normal rate).
 
 ## Why this exists
 
@@ -30,13 +30,15 @@ Panic attacks are terrifying, and in that moment a complicated app is useless. P
 
 - **🆘 I need calm now** — one-tap guided reset, plus a full Panic Mode with breathing pacer and 5-4-3-2-1 grounding
 - **🎮 Calm games** — Sound Garden, One-Minute Reset, Worry Balloon, Calm Ripples, Breath Orb, Memory Match, Zen Grid (no scores, no fail states)
-- **💬 AI reflection chat** — supportive chat with voice replies sentence by sentence; keyless free AI or your own OpenRouter key; slow-reply notice with retry
+- **💬 AI reflection chat** — supportive chat with voice replies sentence by sentence; keyless free AI or your own OpenRouter key; slow-reply notice with retry; plus an on-device Offline CBT Guide (English/Bangla/Roman Bangla, works with no connection, not AI, stores nothing)
+- **💊 Medicine & routine reminders** — medicine/exercise/breathing reminders with taken/skipped log; signed-in reminders sync privately to your account, guests keep them on this device only
+- **✉️ Reach someone** — call, WhatsApp, SMS or auto-email a trusted person; with FormSubmit the first email to each person is an activation link they must tap once, so your message is only delivered after that (use call/WhatsApp if urgent)
 - **🧰 My Toolbox** — pin the coping tools that work for you
-- **📓 Notes & thought records** — CBT-style journaling and reflection
-- **📈 Episode tracker** — log episodes and see patterns over time
+- **📓 Notes & thought records** (sign-in) — CBT-style journaling and reflection
+- **📈 Episode tracker** (sign-in) — log episodes and see patterns over time
 - **📚 Learning library** — curated coping resources and research articles with source links
 - **🗺️ Emergency map & contacts** — nearby hospitals and one-tap outreach to trusted people
-- **🌙 Optional Faith Corner** — sourced passages and recitations, fully opt-in
+- **🌙 Optional Faith Corner** — motivational reflections for anyone; Islamic passages/recitations are hidden by default and shown only if you turn them on
 - **♿ Accessible by design** — guest mode without an account, large tap targets, reduced-motion support, text-size settings, Bangla + English
 
 ### Daily Check-in, Egogram & Reports
@@ -49,7 +51,7 @@ Use **Print / Save as PDF** for the selected period. **Download CSV** includes a
 
 ## ⭐ Why star this repo?
 
-A star costs nothing and genuinely helps: it makes the project discoverable for people searching for panic/anxiety tools, signals to new contributors that the project is alive, and helps it qualify for sponsorship programs that keep hosting free. If this app helped you or someone you love, a star is the easiest way to say so.
+A star costs nothing and genuinely helps: it makes the project discoverable for people searching for panic/anxiety tools, signals to new contributors that the project is alive, and helps the project grow toward covering its hosting costs. If this app helped you or someone you love, a star is the easiest way to say so.
 
 ## 🤝 Contribute
 
@@ -72,7 +74,7 @@ Requirements: Node.js 20.19+ or 22.12+, npm.
 
 ```bash
 npm install
-cp .env.example .env   # optional; many defaults are already provided
+cp .env.example .env   # optional, only to override defaults; skip if .env exists
 npm run dev
 ```
 
@@ -88,11 +90,15 @@ Firestore security rules have emulator-based tests (`npm run test:rules`, needs 
 
 ## Privacy
 
-- Guest calm tools save nothing and need no account
+- Guest mode needs no account; guest data (check-ins, reminders, contacts, settings) is saved only on this device, in a separate guest scope that signing in does not wipe
 - Signed-in data is per-user under `users/{uid}/...`, locked down by `firestore.rules`
-- Emergency contacts are stored only on your device
+- Emergency contacts are AES-GCM-encrypted on your device; if you sign in, your trusted contacts also sync to your private Firestore account data (the on-device cache stays encrypted) so phone and desktop match
+- Your OpenRouter key stays on this device by default; only if you turn on "Sync key across devices" does it also sync to your private Firestore account data (`users/{uid}/settings/openrouter`)
+- AI chat sends your messages to the provider you pick (free keyless AI or your own OpenRouter key); the Offline CBT Guide never leaves your device
+- "Reach someone" auto-email passes through FormSubmit (or EmailJS if configured); hospital routing sends your location to OpenStreetMap/OSRM only when you open the map
+- Firebase App Check (reCAPTCHA) runs anti-bot checks; no ads and no data is sold
 - The Firebase web config in the client is public by design; real protection comes from Firestore rules
-- No ads, no tracking for sale, no paid services required
+- No paid services required
 
 ## Admin & moderators
 
@@ -101,9 +107,11 @@ verified owner email) and moderators the admin appoints by email from the
 console's Moderators tab. A moderator signs in with that exact verified email
 and opens `/admin`; moderators can view the overview and user directory and
 manage site notes, but only the admin can appoint/remove moderators or remove
-a user directory entry. Moderator access needs the current `firestore.rules`
-published (Firebase Console or `firebase deploy --only firestore:rules`) —
-until then the console shows a reminder banner and admin access keeps working.
+a user directory entry. Moderators can create, edit and delete site notes;
+neither admin nor moderators can read anyone's private journal, check-in,
+episode or medicine data. If moderator access ever shows a rules reminder,
+republish `firestore.rules` (Firebase Console or
+`firebase deploy --only firestore:rules`).
 
 ## Deployment
 
@@ -111,10 +119,25 @@ Firebase Hosting is the production target:
 
 ```bash
 npm run build
-npx firebase-tools deploy --only firestore:rules
-npx firebase-tools deploy --only hosting
+npx -y firebase-tools@15.39.0 deploy --only firestore:rules
+npx -y firebase-tools@15.39.0 deploy --only hosting
 ```
+
+### Automatic emergency email (optional)
+
+There is no custom backend server (Firebase Auth/Firestore/Hosting only), so
+an email app password or SMTP secret must never be stored in the app, an
+admin form, or Firestore — anything shipped to the browser is public. To
+enable automatic email to trusted contacts, the deployer sets the EmailJS
+build environment variables from `.env.example`
+(`VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID`,
+`VITE_EMAILJS_PUBLIC_KEY`; the public key is publishable, not a secret) and
+sets the EmailJS template's "To Email" field to `{{to_email}}`. Without
+them, the FormSubmit fallback is used and each recipient activates once via
+an email link. The UI only reports an email as sent when the provider
+confirms it. Server-side email with a real secret would need Firebase
+Functions + Secret Manager and a maintainer decision on the billing plan.
 
 ## License
 
-[MIT](LICENSE) — free to use, fork, and improve. If you build something that helps people feel calmer, we'd love to hear about it.
+[MIT](LICENSE) — free to use, fork, and improve. Bundled meditation audio provenance is tracked in [docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md). If you build something that helps people feel calmer, we'd love to hear about it.

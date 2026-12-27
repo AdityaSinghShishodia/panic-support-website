@@ -310,16 +310,19 @@ export const SCRIPTS = {
       rb: 'Ekhane jebhabe khushi bolte paren. Bangla, Roman horofe Bangla ba English, tintai cholbe.\n\nEkshathe kichu korte chaile likhun "panic", "dushchinta" ba "klanto", amra dhape dhape egobo. Likhte klanto lagle Calm space ar Notes-o ache.',
     },
   ],
+  // Neutral until the user has self-selected a path (#350): never
+  // redirect everyone to one tradition's texts. Path-specific
+  // wordings live in FAITH_SCRIPTS below.
   faith: [
     {
-      en: 'I cannot quote or generate religious texts here, so you never receive misquoted verses or hadith. You can open Faith Corner anytime for verified Qur’an passages, recitations, and authentic duas.\n\nWhenever you want to carry on here, just write to me.',
-      bn: 'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে আপনি কখনও ভুল উদ্ধৃতি না পান। যাচাই করা আয়াত, তিলাওয়াত ও দোয়ার জন্য যেকোনো সময় "বিশ্বাসের কোণ" খুলতে পারেন।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
-      rb: 'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate apni kokhono bhul uddhriti na pan. Jachai kora ayat, tilawat o doar jonno jekono shomoy "Faith Corner" khulte paren.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+      en: 'I cannot quote or generate religious texts here, so you never receive a misquoted verse from any tradition. In Faith Corner you can self-select Islam, Hinduism, Christianity, or secular/agnostic reflection — or skip it entirely. Nothing is chosen for you.\n\nWhenever you want to carry on here, just write to me.',
+      bn: 'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে কোনো ধর্মেরই ভুল উদ্ধৃতি আপনি না পান। "বিশ্বাসের কোণ"-এ আপনি নিজে ইসলাম, হিন্দুধর্ম, খ্রিস্টধর্ম, বা ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা বেছে নিতে পারেন — অথবা পুরোপুরি বাদও দিতে পারেন। আপনার জন্য কিছুই বেছে দেওয়া হয় না।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+      rb: 'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate kono dhormeri bhul uddhriti apni na pan. "Faith Corner"-e apni nije Islam, Hindudhormo, Khristodhormo, ba dhormoniropekkho/oggeyobadi bhabna beche nite paren — othoba puropuri bad-o dite paren. Apnar jonno kichui beche deya hoy na.\n\nEkhane abar shuru korte chaile shudhu likhun.',
     },
     {
-      en: 'For that, Faith Corner is the right place. Its passages and duas are checked, and I would not want to get the words wrong.\n\nTake the time you need there. We can continue here afterwards.',
-      bn: 'এর জন্য "বিশ্বাসের কোণ"-ই ঠিক জায়গা। সেখানকার আয়াত ও দোয়া যাচাই করা, আর আমি কথাগুলো ভুল বলতে চাই না।\n\nসেখানে যতক্ষণ দরকার সময় নিন। পরে এখানে আবার এগোনো যাবে।',
-      rb: 'Er jonno "Faith Corner"-i thik jayga. Shekhankar ayat o doa jachai kora, ar ami kothagulo bhul bolte chai na.\n\nShekhane jotokkhon dorkar shomoy nin. Pore ekhane abar egono jabe.',
+      en: 'For that, Faith Corner is the right place. Its content follows the path you choose there yourself, and I would not want to get any tradition’s words wrong.\n\nTake the time you need there. We can continue here afterwards.',
+      bn: 'এর জন্য "বিশ্বাসের কোণ"-ই ঠিক জায়গা। সেখানকার বিষয়বস্তু আপনার নিজের বেছে নেওয়া পথ অনুযায়ী হয়, আর আমি কোনো ধর্মের কথাই ভুল বলতে চাই না।\n\nসেখানে যতক্ষণ দরকার সময় নিন। পরে এখানে আবার এগোনো যাবে।',
+      rb: 'Er jonno "Faith Corner"-i thik jayga. Shekhankar bishoybostu apnar nijer beche neya poth onujayi hoy, ar ami kono dhormeri kotha bhul bolte chai na.\n\nShekhane jotokkhon dorkar shomoy nin. Pore ekhane abar egono jabe.',
     },
   ],
   thanks: [
@@ -362,6 +365,59 @@ export const SCRIPTS = {
 
 export type ScriptId = keyof typeof SCRIPTS;
 export type Theme = 'panic' | 'low' | 'worry';
+
+/**
+ * Faith replies for a user who has self-selected a path (#350).
+ * Each wording points only to that path's curated Faith Corner
+ * content; the guide itself never quotes religious text.
+ */
+export const FAITH_SCRIPTS: Record<
+  'islam' | 'hinduism' | 'christianity' | 'secular',
+  Copy[]
+> = {
+  islam: [
+    {
+      en: 'I cannot quote or generate religious texts here, so you never receive misquoted verses or hadith. Since you chose the Islam path, you can open Faith Corner anytime for verified Qur’an passages, recitations, and authentic duas.\n\nWhenever you want to carry on here, just write to me.',
+      bn: 'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে আপনি কখনও ভুল উদ্ধৃতি না পান। আপনি ইসলামের পথ বেছে নিয়েছেন বলে, যাচাই করা আয়াত, তিলাওয়াত ও দোয়ার জন্য যেকোনো সময় "বিশ্বাসের কোণ" খুলতে পারেন।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+      rb: 'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate apni kokhono bhul uddhriti na pan. Apni Islam-er poth beche niyechen bole, jachai kora ayat, tilawat o doar jonno jekono shomoy "Faith Corner" khulte paren.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+    },
+  ],
+  hinduism: [
+    {
+      en: 'I cannot quote or generate religious texts here, so you never receive a misquoted verse. Since you chose the Hindu path, Faith Corner has gentle Hindu reflection cards — quiet sitting, a familiar name or prayer of your own, gratitude, and seva.\n\nWhenever you want to carry on here, just write to me.',
+      bn: 'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে আপনি কখনও ভুল উদ্ধৃতি না পান। আপনি হিন্দুধর্মের পথ বেছে নিয়েছেন বলে, "বিশ্বাসের কোণ"-এ হিন্দু ভাবনার সহজ কার্ড আছে — চুপচাপ বসা, আপনার নিজের পরিচিত নাম বা প্রার্থনা, কৃতজ্ঞতা ও সেবা।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+      rb: 'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate apni kokhono bhul uddhriti na pan. Apni Hindudhormer poth beche niyechen bole, "Faith Corner"-e Hindu bhabnar shohoj card ache — chupchap bosha, apnar nijer porichito naam ba prarthona, kritoggota o seba.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+    },
+  ],
+  christianity: [
+    {
+      en: 'I cannot quote or generate religious texts here, so you never receive a misquoted verse. Since you chose the Christian path, Faith Corner has gentle Christian reflection cards — prayer in your own words, reading a psalm from your own Bible, hymns, and community.\n\nWhenever you want to carry on here, just write to me.',
+      bn: 'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে আপনি কখনও ভুল উদ্ধৃতি না পান। আপনি খ্রিস্টধর্মের পথ বেছে নিয়েছেন বলে, "বিশ্বাসের কোণ"-এ খ্রিস্টীয় ভাবনার সহজ কার্ড আছে — নিজের ভাষায় প্রার্থনা, নিজের বাইবেল থেকে গীত পড়া, স্তোত্র ও সম্প্রদায়।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+      rb: 'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate apni kokhono bhul uddhriti na pan. Apni Khristodhormer poth beche niyechen bole, "Faith Corner"-e Khristiyo bhabnar shohoj card ache — nijer bhashay prarthona, nijer Bible theke geet pora, stotra o shomproday.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+    },
+  ],
+  secular: [
+    {
+      en: 'You chose secular/agnostic reflection, so I will not redirect you to religious texts. Faith Corner has secular reflection cards — noticing nature, a breathing pause, writing honestly, and one small action that fits your values.\n\nWhenever you want to carry on here, just write to me.',
+      bn: 'আপনি ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা বেছে নিয়েছেন, তাই আমি আপনাকে ধর্মীয় লেখার দিকে পাঠাব না। "বিশ্বাসের কোণ"-এ ধর্মনিরপেক্ষ ভাবনার কার্ড আছে — প্রকৃতি লক্ষ্য করা, শ্বাসের বিরতি, সত্যি করে লেখা, আর আপনার মূল্যবোধের সঙ্গে মেলা একটি ছোট কাজ।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+      rb: 'Apni dhormoniropekkho/oggeyobadi bhabna beche niyechen, tai ami apnake dhormiyo lekhar dike pathabo na. "Faith Corner"-e dhormoniropekkho bhabnar card ache — prokriti lokkho kora, shasher biroti, shotti kore lekha, ar apnar mullobodher shathe mela ekti choto kaj.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+    },
+  ],
+};
+
+/**
+ * Pre-#350 faith wordings, kept only so the guide still recognises
+ * its own replies in an older chat history. Never sent any more:
+ * they redirected every user to Qur’an/dua content.
+ */
+export const LEGACY_FAITH_WORDINGS: string[] = [
+  'I cannot quote or generate religious texts here, so you never receive misquoted verses or hadith. You can open Faith Corner anytime for verified Qur’an passages, recitations, and authentic duas.\n\nWhenever you want to carry on here, just write to me.',
+  'আমি এখানে ধর্মীয় লেখা উদ্ধৃত করি না বা তৈরি করি না, যাতে আপনি কখনও ভুল উদ্ধৃতি না পান। যাচাই করা আয়াত, তিলাওয়াত ও দোয়ার জন্য যেকোনো সময় "বিশ্বাসের কোণ" খুলতে পারেন।\n\nএখানে আবার শুরু করতে চাইলে শুধু লিখুন।',
+  'Ami ekhane dhormiyo lekha uddhrito kori na ba toiri kori na, jate apni kokhono bhul uddhriti na pan. Jachai kora ayat, tilawat o doar jonno jekono shomoy "Faith Corner" khulte paren.\n\nEkhane abar shuru korte chaile shudhu likhun.',
+  'For that, Faith Corner is the right place. Its passages and duas are checked, and I would not want to get the words wrong.\n\nTake the time you need there. We can continue here afterwards.',
+  'এর জন্য "বিশ্বাসের কোণ"-ই ঠিক জায়গা। সেখানকার আয়াত ও দোয়া যাচাই করা, আর আমি কথাগুলো ভুল বলতে চাই না।\n\nসেখানে যতক্ষণ দরকার সময় নিন। পরে এখানে আবার এগোনো যাবে।',
+  'Er jonno "Faith Corner"-i thik jayga. Shekhankar ayat o doa jachai kora, ar ami kothagulo bhul bolte chai na.\n\nShekhane jotokkhon dorkar shomoy nin. Pore ekhane abar egono jabe.',
+];
 
 /** One short line before a script, to pick up what the person said. */
 export const ACKS = {

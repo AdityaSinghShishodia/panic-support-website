@@ -12,13 +12,14 @@
  * Language comes from useLanguage(); copy uses the tr(en, bn)
  * pattern used across the app.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SAFETY_RULES, type Helpline } from '../data/helplines';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   addEmergencyContact,
   deleteEmergencyContact,
   hiddenPredefinedHelplines,
+  isHelplineStale,
   hidePredefinedHelpline,
   readEmergencyContactsState,
   restoreAllPredefinedHelplines,
@@ -35,6 +36,14 @@ import { Card, Field, GhostButton, PrimaryButton, SectionTitle } from './ui';
 
 const inputClass =
   'w-full min-h-12 rounded-2xl border border-night-600/70 bg-night-900/60 px-4 py-3 text-base text-mist-50 placeholder:text-mist-400 focus:border-glow-400/60 focus:outline-none';
+
+function sourceHost(sourceUrl: string): string {
+  try {
+    return new URL(sourceUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return sourceUrl;
+  }
+}
 
 const callLinkClass =
   'inline-flex min-h-12 shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform';
@@ -80,6 +89,25 @@ function HelplineRow({
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-mist-400">
                 {helpline.hours[language]} · {helpline.cost[language]}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-mist-500">
+                {tr(
+                  `Last verified ${helpline.verifiedOn} · Source: `,
+                  `সর্বশেষ যাচাই ${helpline.verifiedOn} · উৎস: `,
+                )}
+                <a
+                  href={helpline.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  {sourceHost(helpline.sourceUrl)}
+                </a>
+                {isHelplineStale(helpline.verifiedOn) &&
+                  tr(
+                    ' · This listing may be out of date — if it does not work, call 999.',
+                    ' · এই তালিকা পুরনো হতে পারে — কাজ না করলে 999-এ কল করুন।',
+                  )}
               </p>
             </>
           )}
@@ -247,7 +275,16 @@ export default function EmergencyContacts({
   const [formPhone, setFormPhone] = useState('');
   const [formNote, setFormNote] = useState('');
   const [formError, setFormError] = useState('');
+  // Which field the error belongs to, so it can be announced with that
+  // field (aria-invalid + aria-describedby via Field) and focus moved to
+  // it. Null for errors that are not about one field (e.g. delete).
+  const [formErrorField, setFormErrorField] = useState<
+    'name' | 'phone' | 'note' | null
+  >(null);
   const [formMsg, setFormMsg] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const noteInputRef = useRef<HTMLInputElement>(null);
 
   const errorText = (error: EmergencyContactError): string => {
     switch (error) {
@@ -283,6 +320,7 @@ export default function EmergencyContacts({
     setFormPhone('');
     setFormNote('');
     setFormError('');
+    setFormErrorField(null);
   };
 
   const startEdit = (contact: EmergencyContact) => {
@@ -291,6 +329,7 @@ export default function EmergencyContacts({
     setFormPhone(contact.phone);
     setFormNote(contact.note ?? '');
     setFormError('');
+    setFormErrorField(null);
     setFormMsg('');
   };
 
@@ -301,7 +340,26 @@ export default function EmergencyContacts({
       : addEmergencyContact(input);
     if (!result.ok) {
       setFormError(errorText(result.error));
+      const field =
+        result.error === 'name-required' || result.error === 'name-too-long'
+          ? 'name'
+          : result.error === 'note-too-long'
+            ? 'note'
+            : result.error === 'not-found'
+              ? null
+              : 'phone';
+      setFormErrorField(field);
       setFormMsg('');
+      // Move focus to the offending field; Field announces the error
+      // through aria-describedby when the field is focused.
+      (field === 'name'
+        ? nameInputRef
+        : field === 'note'
+          ? noteInputRef
+          : field === 'phone'
+            ? phoneInputRef
+            : null
+      )?.current?.focus();
       return;
     }
     setFormMsg(
@@ -316,6 +374,7 @@ export default function EmergencyContacts({
     const result = deleteEmergencyContact(id);
     if (!result.ok) {
       setFormError(errorText(result.error));
+      setFormErrorField(null);
       return;
     }
     if (editingId === id) resetForm();
@@ -450,6 +509,7 @@ export default function EmergencyContacts({
       {groups}
 
       <form
+        noValidate
         className="mt-8"
         onSubmit={(event) => {
           event.preventDefault();
@@ -462,8 +522,14 @@ export default function EmergencyContacts({
             : tr('Add my contact', 'আমার যোগাযোগ যোগ করুন')}
         </h3>
         <div className="mb-4 grid gap-4 sm:grid-cols-2">
-        <Field label={tr('Name', 'নাম')} className="!mb-0">
+        <Field
+          label={tr('Name', 'নাম')}
+          className="!mb-0"
+          error={formErrorField === 'name' ? formError : undefined}
+        >
           <input
+            ref={nameInputRef}
+            aria-required="true"
             value={formName}
             onChange={(event) => setFormName(event.target.value)}
             placeholder={tr(
@@ -477,6 +543,7 @@ export default function EmergencyContacts({
         </Field>
         <Field
           className="!mb-0"
+          error={formErrorField === 'phone' ? formError : undefined}
           label={tr('Phone number', 'ফোন নম্বর')}
           hint={tr(
             'Digits, spaces and dashes are fine. Add +880 if the number is outside Bangladesh.',
@@ -484,6 +551,8 @@ export default function EmergencyContacts({
           )}
         >
           <input
+            ref={phoneInputRef}
+            aria-required="true"
             value={formPhone}
             onChange={(event) => setFormPhone(event.target.value)}
             placeholder="01XXX-XXXXXX"
@@ -494,8 +563,12 @@ export default function EmergencyContacts({
           />
         </Field>
         </div>
-        <Field label={tr('Note (optional)', 'নোট (ঐচ্ছিক)')}>
+        <Field
+          label={tr('Note (optional)', 'নোট (ঐচ্ছিক)')}
+          error={formErrorField === 'note' ? formError : undefined}
+        >
           <input
+            ref={noteInputRef}
             value={formNote}
             onChange={(event) => setFormNote(event.target.value)}
             placeholder={tr(
@@ -506,7 +579,7 @@ export default function EmergencyContacts({
             className={inputClass}
           />
         </Field>
-        {formError && (
+        {formError && !formErrorField && (
           <p
             role="alert"
             className="mb-3 text-sm leading-relaxed text-rosesoft-300"

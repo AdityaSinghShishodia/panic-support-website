@@ -74,6 +74,23 @@ describe('EmergencyNotification dialog focus', () => {
   });
 });
 
+describe('EmergencyNotification crisis numbers', () => {
+  beforeEach(() => {
+    mocks.contacts = [];
+  });
+  it('shows one-tap 999 and Kaan Pete Roi with hours even with no contacts', () => {
+    render(<EmergencyNotification onClose={() => {}} />);
+    expect(
+      screen.getByRole('link', { name: /Call 999 first/ }),
+    ).toHaveAttribute('href', 'tel:999');
+    expect(
+      screen.getByRole('link', {
+        name: /Kaan Pete Roi 09612-119911 \(daily 3pm–3am, not 24\/7\)/,
+      }),
+    ).toHaveAttribute('href', 'tel:09612119911');
+  });
+});
+
 describe('EmergencyNotification contact link names (accessibility P0-4)', () => {
   beforeEach(() => {
     mocks.contacts = [

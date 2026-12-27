@@ -352,6 +352,24 @@ function learningEntries(
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function canonicalByDate<T extends { id: string; date: string; stamp: number }>(
+  rows: T[],
+  deterministicId: (date: string) => string,
+): T[] {
+  const byDate = new Map<string, T>();
+  for (const row of rows) {
+    const cur = byDate.get(row.date);
+    if (
+      !cur ||
+      row.stamp > cur.stamp ||
+      (row.stamp === cur.stamp && row.id === deterministicId(row.date))
+    ) {
+      byDate.set(row.date, row);
+    }
+  }
+  return [...byDate.values()];
+}
+
 export function buildAllData(
   input: BuildAllDataInput,
   lang: Lang = 'en',
@@ -420,17 +438,51 @@ export function buildAllData(
       }))
       .filter((e) => e.date)
       .sort((a, b) => a.date.localeCompare(b.date)),
-    sleepLogs: asArray(src.sleepLogs)
-      .map((sl) => ({
-        date: asDate(sl.date),
-        hours: asNum(sl.hours) ?? 0,
-        quality: asStr(sl.quality),
-      }))
-      .filter((sl) => sl.date)
+    // One canonical entry per local date (latest updatedAt wins,
+    // deterministic check-in doc wins ties — same rule as
+    // canonicalData.canonicalSleepByDate/canonicalMoodByDate), so
+    // duplicate docs for a day cannot inflate counts/means. Corrupt
+    // sleep rows are dropped, not counted as 0 hours.
+    sleepLogs: canonicalByDate(
+      asArray(src.sleepLogs)
+        .map((sl) => ({
+          id: asStr((sl as { id?: unknown }).id),
+          date:
+            asDate(sl.date) ||
+            asDate((sl as { localDate?: unknown }).localDate),
+          hours: asNum(sl.hours),
+          quality: asStr(sl.quality),
+          stamp:
+            asNum((sl as { updatedAt?: unknown }).updatedAt) ??
+            asNum(sl.createdAt) ??
+            0,
+        }))
+        .filter(
+          (sl): sl is typeof sl & { hours: number } =>
+            Boolean(sl.date) && sl.hours !== null && sl.hours > 0 && sl.hours <= 24,
+        ),
+      (date) => `sleep_${date}`,
+    )
+      .map(({ date, hours, quality }) => ({ date, hours, quality }))
       .sort((a, b) => a.date.localeCompare(b.date)),
-    moodLogs: asArray(src.moodLogs)
-      .map((m) => ({ date: dateKeyOf(m.createdAt), mood: asStr(m.mood) }))
-      .filter((m) => m.date && m.mood)
+    moodLogs: canonicalByDate(
+      asArray(src.moodLogs)
+        .map((m) => ({
+          id: asStr((m as { id?: unknown }).id),
+          date:
+            asDate((m as { localDate?: unknown }).localDate) ||
+            asDate((m as { linkedCheckinDate?: unknown }).linkedCheckinDate) ||
+            dateKeyOf(m.createdAt),
+          mood: asStr(m.mood),
+          stamp:
+            asNum((m as { updatedAt?: unknown }).updatedAt) ??
+            asNum(m.createdAt) ??
+            0,
+        }))
+        .filter((m) => m.date && m.mood),
+      (date) => `mood_${date}`,
+    )
+      .map(({ date, mood }) => ({ date, mood }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     drama: asArray(src.drama)
       .filter((d) => asDate(d.date))

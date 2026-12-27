@@ -1,5 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import RoutineReminders from './RoutineReminders';
 import {
@@ -19,6 +27,18 @@ describe('RoutineReminders', () => {
     __resetActiveDataScopeForTests();
     vi.restoreAllMocks();
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Pin the clock mid-minute so a minute/midnight rollover between
+  // seeding the reminder and rendering cannot flake the due tests.
+  const pinNow = () => {
+    vi.useFakeTimers();
+    const now = new Date(2026, 11, 27, 10, 30, 0);
+    vi.setSystemTime(now);
+    return now;
+  };
 
   it('shows an empty state and adds a reminder through the form', () => {
     render(<RoutineReminders />);
@@ -39,16 +59,29 @@ describe('RoutineReminders', () => {
     expect(screen.getAllByText('Morning tablet').length).toBeGreaterThan(0);
   });
 
-  it('rejects a blank name with a visible error', () => {
+  it('rejects a blank name/time with field errors and focus on the name', () => {
     render(<RoutineReminders />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Add reminder' })[0]);
+    fireEvent.change(screen.getByLabelText('Time 1'), {
+      target: { value: '' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Check the name/);
+    const name = screen.getByLabelText('Name');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveFocus();
+    expect(
+      document.getElementById(name.getAttribute('aria-describedby')!),
+    ).toHaveTextContent('Enter a name first.');
+    const time = screen.getByLabelText('Time 1');
+    expect(time).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      document.getElementById(time.getAttribute('aria-describedby')!),
+    ).toHaveTextContent('Add at least one time.');
     expect(readRoutineItems()).toHaveLength(0);
   });
 
   it('marks today’s occurrence taken and records the log', () => {
-    const now = new Date();
+    const now = pinNow();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     upsertRoutineItem({
@@ -70,7 +103,7 @@ describe('RoutineReminders', () => {
   });
 
   it('snoozes and skips from the today list', () => {
-    const now = new Date();
+    const now = pinNow();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     upsertRoutineItem({

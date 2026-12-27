@@ -1,13 +1,23 @@
 /**
- * Firestore helpers for user directory analytics sync and Admin-managed
- * siteContent (`practice`, `learning`, `faith`, `motivational`, `general`).
+ * Firestore helpers for the minimal member directory sync and
+ * Admin-managed siteContent (`practice`, `learning`, `faith`,
+ * `motivational`, `general`).
+ *
+ * Directory privacy (blueprint F32/F19): the synced summary is
+ * identity-only (name/email/provider/joined). Activity metadata —
+ * journal/episode/faith-note counts and last-active time — is NOT
+ * collected. The document still carries inert `stats` zeros and a
+ * `lastActiveAt` equal to the join time purely so it stays valid
+ * under the previously published Firestore rules (which required
+ * those keys); the new rules accept the minimal shape too, and no
+ * reader may display the placeholders.
  */
 import type { User } from 'firebase/auth';
 import {
+  Timestamp,
   collection,
   deleteDoc,
   doc,
-  getCountFromServer,
   getDoc,
   getDocs,
   orderBy,
@@ -17,9 +27,13 @@ import {
 import { db } from './firestore';
 import {
   ADMIN_EMAIL,
+  MODERATOR_DEFAULT_TTL_DAYS,
+  MODERATOR_SCOPE_CONTENT,
   isAuthorizedAdmin,
+  isModeratorGrantActive,
   isRulesPermissionError,
   isValidModeratorEmail,
+  moderatorHasScope,
   normalizeEmail,
   sanitizeHttpUrl,
   type AdminRole,
@@ -45,20 +59,12 @@ const ZERO_STATS: AdminUserStats = {
   reflections: 0,
 };
 
-async function safeCollectionCount(uid: string, name: string): Promise<number> {
-  try {
-    const snap = await getCountFromServer(collection(db, 'users', uid, name));
-    const count = snap.data().count;
-    return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 /**
- * Record/refresh this signed-in user's non-sensitive directory summary +
- * aggregate counts under `adminUsers/{uid}` (strictly owner-written per
- * `firestore.rules`; readable only by the user or verified owner admin).
+ * Record/refresh this signed-in user's minimal directory summary under
+ * `adminUsers/{uid}` (strictly owner-written per `firestore.rules`;
+ * readable only by the user themselves or the owner admin — never by
+ * moderators). No activity counts are read or written: re-syncing
+ * overwrites any legacy counts from older app versions with zeros.
  */
 export async function syncOwnDirectorySummary(
   user: User,
@@ -86,24 +92,6 @@ export async function syncOwnDirectorySummary(
       /* ignore pre-read failure and attempt write */
     }
 
-    const [
-      episodes,
-      thoughtRecords,
-      practiceSessions,
-      moodLogs,
-      sleepLogs,
-      faithNotes,
-      reflections,
-    ] = await Promise.all([
-      safeCollectionCount(user.uid, 'episodes'),
-      safeCollectionCount(user.uid, 'thoughtRecords'),
-      safeCollectionCount(user.uid, 'practiceSessions'),
-      safeCollectionCount(user.uid, 'moodLogs'),
-      safeCollectionCount(user.uid, 'sleepLogs'),
-      safeCollectionCount(user.uid, 'faithNotes'),
-      safeCollectionCount(user.uid, 'reflections'),
-    ]);
-
     const provider =
       user.providerData?.[0]?.providerId || 'password';
 
@@ -113,17 +101,10 @@ export async function syncOwnDirectorySummary(
       email: (user.email || '').trim().slice(0, 200),
       provider: provider.slice(0, 40),
       createdAt,
-      lastActiveAt: now,
-      stats: {
-        ...ZERO_STATS,
-        episodes,
-        thoughtRecords,
-        practiceSessions,
-        moodLogs,
-        sleepLogs,
-        faithNotes,
-        reflections,
-      },
+      // Inert legacy placeholders (see header): join time, not
+      // activity; zero counts, never real ones.
+      lastActiveAt: createdAt,
+      stats: { ...ZERO_STATS },
     };
 
     await setDoc(ref, entry);
@@ -132,20 +113,28 @@ export async function syncOwnDirectorySummary(
   }
 }
 
+/**
+ * Member directory, newest members first. Admin-only under the rules.
+ * Legacy documents written by older app versions may still hold real
+ * activity counts/last-active in Firestore until that member next
+ * signs in and re-syncs; they are stripped here so no UI can show
+ * them in the meantime.
+ */
 export async function listAdminUsers(): Promise<AdminUserDirectoryEntry[]> {
   const snap = await getDocs(
-    query(collection(db, 'adminUsers'), orderBy('lastActiveAt', 'desc')),
+    query(collection(db, 'adminUsers'), orderBy('createdAt', 'desc')),
   );
   return snap.docs.map((d) => {
     const raw = d.data() as Partial<AdminUserDirectoryEntry>;
+    const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : 0;
     return {
       uid: raw.uid || d.id,
       displayName: raw.displayName || 'Member',
       email: raw.email || '',
       provider: raw.provider || 'password',
-      createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
-      lastActiveAt: typeof raw.lastActiveAt === 'number' ? raw.lastActiveAt : 0,
-      stats: { ...ZERO_STATS, ...(raw.stats ?? {}) },
+      createdAt,
+      lastActiveAt: createdAt,
+      stats: { ...ZERO_STATS },
     };
   });
 }
@@ -240,14 +229,30 @@ export async function deleteSiteContentItem(id: string): Promise<void> {
 
 function toModeratorEntry(
   id: string,
-  raw: Partial<ModeratorEntry>,
+  raw: Partial<ModeratorEntry> & { expiresAt?: unknown },
 ): ModeratorEntry {
+  // Stored as a Firestore Timestamp so rules can compare it against
+  // request.time directly; tolerate a plain epoch-ms number too.
+  const rawExpiry = raw.expiresAt as
+    | { toMillis?: () => number }
+    | number
+    | undefined;
+  const expiresAt =
+    typeof rawExpiry === 'number'
+      ? rawExpiry
+      : typeof rawExpiry?.toMillis === 'function'
+        ? rawExpiry.toMillis()
+        : 0;
   return {
     email: typeof raw.email === 'string' && raw.email ? raw.email : id,
     uid: typeof raw.uid === 'string' ? raw.uid : '',
     displayName: typeof raw.displayName === 'string' ? raw.displayName : '',
     appointedBy: typeof raw.appointedBy === 'string' ? raw.appointedBy : '',
     appointedAt: typeof raw.appointedAt === 'number' ? raw.appointedAt : 0,
+    expiresAt,
+    scopes: Array.isArray(raw.scopes)
+      ? raw.scopes.filter((s): s is string => typeof s === 'string')
+      : [],
   };
 }
 
@@ -270,7 +275,14 @@ export async function listModerators(): Promise<ModeratorEntry[]> {
 export async function appointModerator(
   email: string,
   appointedByUid: string,
-  opts?: { uid?: string; displayName?: string },
+  opts?: {
+    uid?: string;
+    displayName?: string;
+    /** Grant lifetime in days (default 90). Must be finite and > 0. */
+    ttlDays?: number;
+    /** Granted scopes (default `['content']`, the only scope today). */
+    scopes?: string[];
+  },
 ): Promise<ModeratorEntry> {
   const normalized = normalizeEmail(email);
   if (!isValidModeratorEmail(normalized)) {
@@ -288,15 +300,43 @@ export async function appointModerator(
   if (existing.exists()) {
     throw new Error('already-moderator');
   }
+  const ttlDays = opts?.ttlDays ?? MODERATOR_DEFAULT_TTL_DAYS;
+  if (!Number.isFinite(ttlDays) || ttlDays <= 0) {
+    throw new Error('invalid-ttl');
+  }
+  const scopes = (opts?.scopes?.length ? opts.scopes : [MODERATOR_SCOPE_CONTENT])
+    .filter((s) => s === MODERATOR_SCOPE_CONTENT)
+    .slice(0, 4);
+  if (scopes.length === 0) throw new Error('invalid-scope');
+  const now = Date.now();
   const entry: ModeratorEntry = {
     email: normalized,
     uid: (opts?.uid ?? '').trim().slice(0, 128),
     displayName: (opts?.displayName ?? '').trim().slice(0, 120),
     appointedBy,
-    appointedAt: Date.now(),
+    appointedAt: now,
+    expiresAt: now + ttlDays * 86_400_000,
+    scopes,
   };
-  await setDoc(ref, entry);
-  return entry;
+  // expiresAt is stored as a Timestamp so firestore.rules can compare
+  // it with request.time; the returned entry keeps epoch ms.
+  try {
+    await setDoc(ref, {
+      ...entry,
+      expiresAt: Timestamp.fromMillis(entry.expiresAt),
+    });
+    return entry;
+  } catch (err) {
+    // Previously published rules reject the new expiresAt/scopes keys.
+    // Fall back to the legacy shape so appointing still works before
+    // Abid publishes the new rules, and report expiresAt 0 honestly
+    // (no expiry stored) instead of claiming one that is not saved.
+    if (!isRulesPermissionError(err)) throw err;
+    const { expiresAt: _droppedExpiry, scopes: _droppedScopes, ...legacy } =
+      entry;
+    await setDoc(ref, legacy);
+    return { ...entry, expiresAt: 0, scopes: [] };
+  }
 }
 
 /** Remove a moderator by email (case/whitespace-insensitive). Admin-only. */
@@ -327,7 +367,14 @@ export async function checkOwnModeratorStatus(
   if (!normalized) return false;
   try {
     const snap = await getDoc(doc(db, 'moderators', normalized));
-    return snap.exists();
+    if (!snap.exists()) return false;
+    const entry = toModeratorEntry(
+      normalized,
+      (snap.data() ?? {}) as Partial<ModeratorEntry>,
+    );
+    // Expired or out-of-scope grants confer nothing (rules enforce
+    // the same, so a stale client cannot act on them either).
+    return isModeratorGrantActive(entry) && moderatorHasScope(entry);
   } catch (err) {
     if (isRulesPermissionError(err)) throw err;
     return false;

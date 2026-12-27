@@ -12,11 +12,17 @@ export interface LearningResource {
   source: string;
   sourceUrl: string;
   tagline: string;
+  /** Bangla (Bengali script) version of `tagline`. */
+  taglineBn: string;
   summary: string[];
   /** Bangla (Bengali script) version of `summary`, in our own words (#129). */
   summaryBn: string[];
   keyPoints: string[];
+  /** Bangla version of `keyPoints`, same length and order. */
+  keyPointsBn: string[];
   reflectionPrompt: string;
+  /** Bangla version of `reflectionPrompt`. */
+  reflectionPromptBn: string;
   sourceChecked: string;
 }
 
@@ -27,6 +33,7 @@ export const LEARNING_RESOURCES: LearningResource[] = [
     source: 'Centre for Clinical Interventions (CCI), Western Australia',
     sourceUrl: 'https://www.cci.health.wa.gov.au/Resources/Looking-After-Yourself/Panic',
     tagline: 'A free CBT workbook: how panic develops and how to dismantle it.',
+    taglineBn: 'বিনামূল্যের CBT ওয়ার্কবুক: প্যানিক কীভাবে তৈরি হয় আর কীভাবে তা ভাঙা যায়।',
     summary: [
       'This free workbook explains panic as a misfiring of the body\u2019s alarm system: harmless physical sensations get interpreted as catastrophic threats ("I\u2019m dying", "I\u2019m losing control"), which spikes fear, which intensifies the sensations — the panic cycle.',
       'It walks you through identifying your own catastrophic interpretations, testing them against evidence, dropping "safety behaviours" (things you do to prevent the feared catastrophe, which secretly keep the fear alive), and gradually facing avoided situations.',
@@ -36,14 +43,23 @@ export const LEARNING_RESOURCES: LearningResource[] = [
       'এতে নিজের ভয়ংকর ব্যাখ্যাগুলো চেনা, প্রমাণ দিয়ে সেগুলো যাচাই করা, “নিরাপত্তা আচরণ” (ভয়ের ঘটনা ঠেকাতে করা কাজ, যা গোপনে ভয়টাকে বাঁচিয়ে রাখে) ছাড়া, আর ধীরে ধীরে এড়িয়ে চলা পরিস্থিতির মুখোমুখি হওয়ার ধাপগুলো দেখানো হয়েছে।',
     ],
     keyPoints: [
-      'Panic is the alarm system firing without real danger — uncomfortable but not dangerous.',
+      'Panic is often the alarm system firing when there is no real danger — very uncomfortable, and panic waves usually pass. But that cannot rule out a medical problem: new, different or severe symptoms (chest pain, trouble breathing, fainting) need urgent care — call 999 first.',
       'Catastrophic misinterpretation of body sensations is the engine of the panic cycle.',
       'Safety behaviours (always carrying water, never being alone, distraction rituals) maintain panic long-term.',
       'Thought challenging: collect evidence for and against the feared outcome, then write a balanced alternative.',
       'Gradual exposure to avoided situations, done step by step, rebuilds confidence.',
       'Setbacks are part of recovery — have a maintenance plan for them.',
     ],
+    keyPointsBn: [
+      'প্যানিক অনেক সময় আসল বিপদ না থাকলেও অ্যালার্ম ব্যবস্থা বেজে ওঠা — খুব অস্বস্তিকর, আর প্যানিকের ঢেউ সাধারণত কেটে যায়। তবে এতে শারীরিক সমস্যা নেই বলে নিশ্চিত হওয়া যায় না: নতুন, আগের চেয়ে আলাদা বা গুরুতর লক্ষণ (বুকে ব্যথা, শ্বাস নিতে কষ্ট, অজ্ঞান হয়ে যাওয়া) হলে জরুরি চিকিৎসা নিন — প্রথমে 999-এ কল করুন।',
+      'শারীরিক অনুভূতিকে ভয়ংকর বিপদ ভেবে বসাই প্যানিক চক্রের মূল চালিকাশক্তি।',
+      'নিরাপত্তা আচরণ (সবসময় পানি সঙ্গে রাখা, কখনো একা না থাকা, মন ঘোরানোর অভ্যাস) দীর্ঘমেয়াদে প্যানিককে বাঁচিয়ে রাখে।',
+      'ভাবনা যাচাই: ভয়ের ঘটনার পক্ষে ও বিপক্ষে প্রমাণ জোগাড় করুন, তারপর ভারসাম্যপূর্ণ বিকল্প ব্যাখ্যা লিখুন।',
+      'এড়িয়ে চলা পরিস্থিতির মুখোমুখি ধাপে ধাপে হলে আত্মবিশ্বাস ফিরে আসে।',
+      'পিছিয়ে পড়া সেরে ওঠারই অংশ — তার জন্য আগে থেকে একটি পরিকল্পনা রাখুন।',
+    ],
     reflectionPrompt: 'Which body sensation do you most often read as danger, and what is a calmer explanation for it?',
+    reflectionPromptBn: 'কোন শারীরিক অনুভূতিকে আপনি সবচেয়ে বেশি বিপদ বলে মনে করেন, আর তার শান্ত ব্যাখ্যা কী হতে পারে?',
     sourceChecked: '2026-12-14',
   },
   {
@@ -52,6 +68,7 @@ export const LEARNING_RESOURCES: LearningResource[] = [
     source: 'Centre for Clinical Interventions (CCI), Western Australia',
     sourceUrl: 'https://www.cci.health.wa.gov.au/Resources/Looking-After-Yourself/Worry-and-Rumination',
     tagline: 'A free workbook for persistent worry and intolerance of uncertainty.',
+    taglineBn: 'বারবার দুশ্চিন্তা আর অনিশ্চয়তা সহ্য করতে না পারার জন্য বিনামূল্যের ওয়ার্কবুক।',
     summary: [
       'Many people with panic disorder also live with a background hum of worry — about health, the future, and "what if" scenarios. This workbook targets the worry process itself rather than each individual worry.',
       'It introduces attention training, the difference between productive problem-solving and unproductive rumination, and experiments for responding differently when the mind demands certainty.',
@@ -67,7 +84,15 @@ export const LEARNING_RESOURCES: LearningResource[] = [
       'Challenge positive beliefs about worry ("worrying keeps me prepared").',
       'Postpone worry to a scheduled "worry time" instead of engaging on demand.',
     ],
+    keyPointsBn: [
+      'দুশ্চিন্তা কাজের মনে হলেও বেশিরভাগ সময় তা অনিশ্চয়তা এড়ানোরই একটি উপায়।',
+      'সমাধানযোগ্য সমস্যা (পরিকল্পনা করুন) আর সমাধানহীন কল্পনার (ছেড়ে দিন) মধ্যে পার্থক্য করুন।',
+      'মনোযোগের প্রশিক্ষণ: ইচ্ছা করে মনোযোগ অন্যদিকে সরালে দুশ্চিন্তার আঁকড়ে ধরা দুর্বল হয়।',
+      'দুশ্চিন্তা নিয়ে ইতিবাচক বিশ্বাসকে প্রশ্ন করুন (“দুশ্চিন্তা করলেই আমি প্রস্তুত থাকি”)।',
+      'চাইলেই দুশ্চিন্তায় না জড়িয়ে, নির্দিষ্ট “দুশ্চিন্তার সময়” পর্যন্ত তা পিছিয়ে দিন।',
+    ],
     reflectionPrompt: 'Is the worry on your mind today a solvable problem, or a hypothetical you could practise letting go?',
+    reflectionPromptBn: 'আজ আপনার মাথায় যে দুশ্চিন্তাটা আছে, সেটা কি সমাধানযোগ্য সমস্যা, নাকি ছেড়ে দেওয়ার অভ্যাস করার মতো একটি কল্পনা?',
     sourceChecked: '2026-12-14',
   },
   {
@@ -76,6 +101,7 @@ export const LEARNING_RESOURCES: LearningResource[] = [
     source: 'Centre for Clinical Interventions (CCI), Western Australia',
     sourceUrl: 'https://www.cci.health.wa.gov.au/Resources/Looking-After-Yourself/Health-Anxiety',
     tagline: 'For when body sensations trigger frightening health interpretations.',
+    taglineBn: 'শারীরিক অনুভূতি থেকে ভয়ংকর স্বাস্থ্য-ভাবনা এলে তার জন্য।',
     summary: [
       'Health anxiety and panic overlap heavily: a skipped heartbeat or dizzy spell gets read as evidence of serious illness, prompting checking, reassurance-seeking, and doctor visits that calm things briefly but reinforce the cycle.',
       'The workbook maps your own vicious cycle — triggers, misinterpretations, checking behaviours — and replaces them with tolerance of uncertainty and attention redirected outward.',
@@ -91,7 +117,15 @@ export const LEARNING_RESOURCES: LearningResource[] = [
       'Reduce checking gradually; track urges without automatically obeying them.',
       'Tolerating "I can\u2019t be 100% sure" is the core skill.',
     ],
+    keyPointsBn: [
+      'শরীরের দিকে অতিরিক্ত নজর (লক্ষণ খোঁজা) সেই অনুভূতিগুলোই তৈরি করে, যেগুলোকে সে ভয় পায়।',
+      'বারবার আশ্বাস খোঁজা সাময়িক স্বস্তি দেয়, কিন্তু দীর্ঘমেয়াদে উদ্বেগ টিকিয়ে রাখে।',
+      'একটি অনুভূতি আর তার ভয়ংকর অর্থের মধ্যে পার্থক্য বুঝতে শিখুন।',
+      'বারবার পরীক্ষা করা ধীরে ধীরে কমান; তাগিদগুলো লক্ষ করুন, সঙ্গে সঙ্গে মেনে নেবেন না।',
+      '“আমি ১০০% নিশ্চিত হতে পারি না” — এটা সহ্য করাই মূল দক্ষতা।',
+    ],
     reflectionPrompt: 'What checking or reassurance habit could you gently delay by ten minutes today?',
+    reflectionPromptBn: 'আজ কোন পরীক্ষা করা বা আশ্বাস খোঁজার অভ্যাসটি আপনি আলতো করে দশ মিনিট পিছিয়ে দিতে পারেন?',
     sourceChecked: '2026-12-14',
   },
   {
@@ -100,6 +134,7 @@ export const LEARNING_RESOURCES: LearningResource[] = [
     source: 'World Health Organization (WHO)',
     sourceUrl: 'https://www.who.int/publications/i/item/9789240003927',
     tagline: 'An illustrated, practical guide to grounding and living by your values.',
+    taglineBn: 'নিজেকে স্থির করা আর নিজের মূল্যবোধ অনুযায়ী বাঁচার ছবিসহ ব্যবহারিক গাইড।',
     summary: [
       'This free 132-page illustrated guide from the WHO teaches five core skills: grounding yourself in the present, unhooking from difficult thoughts, making room for painful feelings instead of fighting them, treating yourself with kindness, and acting on your values even while discomfort is present.',
       'It is not panic-specific, which is its strength — it trains the general capacity to carry difficult inner experiences while living a meaningful life.',
@@ -115,7 +150,15 @@ export const LEARNING_RESOURCES: LearningResource[] = [
       'Self-kindness: respond to yourself as you would to a struggling friend.',
       'Values: choose small actions guided by what matters to you, even with anxiety present.',
     ],
+    keyPointsBn: [
+      'গ্রাউন্ডিং: ধীরে চলুন আর ইন্দ্রিয় দিয়ে বর্তমানের সঙ্গে যুক্ত হোন।',
+      'আলাদা করা: কঠিন ভাবনাকে আদেশ নয়, ক্ষণস্থায়ী মানসিক ঘটনা হিসেবে লক্ষ করুন।',
+      'জায়গা দিন: কষ্টের অনুভূতির সঙ্গে লড়াই না করে সেগুলোকে থাকতে দিন।',
+      'নিজের প্রতি সদয় হোন: কষ্টে থাকা বন্ধুর সঙ্গে যেমন আচরণ করতেন, নিজের সঙ্গেও তেমন করুন।',
+      'মূল্যবোধ: উদ্বেগ থাকলেও আপনার কাছে গুরুত্বপূর্ণ বিষয় অনুযায়ী ছোট ছোট কাজ বেছে নিন।',
+    ],
     reflectionPrompt: 'What is one small action today that fits something you value, even if discomfort comes along?',
+    reflectionPromptBn: 'আজ এমন একটি ছোট কাজ কী, যা আপনার মূল্যবোধের সঙ্গে মেলে — অস্বস্তি সঙ্গে এলেও?',
     sourceChecked: '2026-12-14',
   },
   {
@@ -124,6 +167,7 @@ export const LEARNING_RESOURCES: LearningResource[] = [
     source: 'NHS (UK National Health Service)',
     sourceUrl: 'https://www.nhs.uk/mental-health/conditions/panic-disorder/',
     tagline: 'A clear explainer of the panic cycle plus CBT-based self-help steps.',
+    taglineBn: 'প্যানিক চক্রের স্পষ্ট ব্যাখ্যা আর CBT-ভিত্তিক নিজে সাহায্য করার ধাপ।',
     summary: [
       'The NHS guide explains panic attacks plainly: why they happen, the role of adrenaline, and how thoughts and avoidance behaviours keep them going.',
       'It offers practical CBT-based methods — understanding the panic cycle, breathing and relaxation, challenging anxious thoughts, and facing feared situations gradually — plus guidance on when to seek professional help.',
@@ -139,7 +183,15 @@ export const LEARNING_RESOURCES: LearningResource[] = [
       'Keep a simple record of attacks to spot patterns and progress.',
       'Seek professional help if panic is frequent, or if avoidance is growing.',
     ],
+    keyPointsBn: [
+      'প্যানিক আক্রমণ হলো অ্যাড্রেনালিনের ঢেউ; এগুলো চরমে উঠে কেটে যায়, সাধারণত কয়েক মিনিটের মধ্যে।',
+      'লড়াই-বা-পালানো (fight-or-flight) সাড়া বুঝলে লক্ষণগুলোর রহস্য কমে।',
+      'এড়িয়ে চলা আপনার জগৎ ছোট করে; ধীরে ধীরে মুখোমুখি হওয়া তা আবার বড় করে।',
+      'আক্রমণগুলোর সহজ হিসাব রাখুন, যাতে ধাঁচ আর অগ্রগতি চোখে পড়ে।',
+      'প্যানিক ঘন ঘন হলে, বা এড়িয়ে চলা বাড়তে থাকলে পেশাদার সাহায্য নিন।',
+    ],
     reflectionPrompt: 'Which avoided situation feels like a kind, small next step to face gradually?',
+    reflectionPromptBn: 'এড়িয়ে চলা কোন পরিস্থিতিটি ধীরে ধীরে মুখোমুখি হওয়ার জন্য সদয়, ছোট পরের ধাপ মনে হয়?',
     sourceChecked: '2026-12-14',
   },
 ];
@@ -149,6 +201,8 @@ export interface BookRec {
   title: string;
   author: string;
   why: string;
+  /** Bangla version of `why`. */
+  whyBn: string;
 }
 
 export const BOOK_RECS: BookRec[] = [
@@ -157,43 +211,48 @@ export const BOOK_RECS: BookRec[] = [
     title: 'Mastery of Your Anxiety and Panic',
     author: 'David H. Barlow & Michelle G. Craske',
     why: 'The structured, treatment-oriented workbook behind the most researched panic program — best if you want a rigorous, step-by-step clinical approach.',
+    whyBn: 'সবচেয়ে বেশি গবেষণা হওয়া প্যানিক প্রোগ্রামের পেছনের সাজানো, চিকিৎসা-কেন্দ্রিক ওয়ার্কবুক — কঠোর, ধাপে ধাপে ক্লিনিক্যাল পদ্ধতি চাইলে সবচেয়ে ভালো।',
   },
   {
     id: 'overcoming-panic-agoraphobia',
     title: 'Overcoming Panic and Agoraphobia',
     author: 'Vijaya Manicavasagar & Derrick Silove',
     why: 'Practical CBT strategies specifically for panic and the places or situations you have started to fear and avoid.',
+    whyBn: 'প্যানিক আর যেসব জায়গা বা পরিস্থিতিকে আপনি ভয় পেতে ও এড়াতে শুরু করেছেন, সেগুলোর জন্য ব্যবহারিক CBT কৌশল।',
   },
   {
     id: 'panic-attacks-workbook',
     title: 'The Panic Attacks Workbook',
     author: 'David Carbonell',
     why: 'A compassionate, plain-spoken guide to understanding panic and practicing coping skills at your own pace.',
+    whyBn: 'প্যানিক বোঝা আর নিজের গতিতে মোকাবিলার দক্ষতা অনুশীলনের জন্য সহানুভূতিশীল, সহজ ভাষার গাইড।',
   },
   {
     id: 'mind-over-mood',
     title: 'Mind Over Mood',
     author: 'Dennis Greenberger & Christine A. Padesky',
     why: 'The classic workbook for thought records and cognitive restructuring — pairs perfectly with this app\u2019s Notes.',
+    whyBn: 'ভাবনার হিসাব (thought record) আর ভাবনা নতুন করে সাজানোর ধ্রুপদি ওয়ার্কবুক — এই অ্যাপের নোটের সঙ্গে দারুণ মানায়।',
   },
   {
     id: 'anxiety-phobia-workbook',
     title: 'The Anxiety and Phobia Workbook',
     author: 'Edmund J. Bourne',
     why: 'A broad, encyclopedic collection of anxiety-management and relaxation exercises to explore beyond panic-specific tools.',
+    whyBn: 'প্যানিক-নির্দিষ্ট উপায়ের বাইরে ঘুরে দেখার মতো উদ্বেগ সামলানো ও শিথিলকরণের অনুশীলনের বিস্তৃত, বিশ্বকোষধর্মী সংগ্রহ।',
   },
 ];
 
 /** Plain-language glossary (our own words), linked to the closest resource. */
-export interface GlossaryTerm { term: string; meaning: string; resourceId: string; }
+export interface GlossaryTerm { term: string; termBn: string; meaning: string; meaningBn: string; resourceId: string; }
 export const GLOSSARY: GlossaryTerm[] = [
-  { term: 'Panic cycle', meaning: 'A loop where a body sensation is read as danger, fear rises, sensations get stronger, and the danger reading feels more true.', resourceId: 'cci-panic' },
-  { term: 'Grounding', meaning: 'Deliberately noticing the present through your senses to steady yourself when anxiety pulls you into feared futures.', resourceId: 'who-stress' },
-  { term: 'Exposure', meaning: 'Facing a feared situation gradually, in small chosen steps, so your brain learns it can cope.', resourceId: 'nhs-panic' },
-  { term: 'Safety behaviour', meaning: 'Something you do to prevent a feared catastrophe (always carrying water, never being alone) that quietly keeps the fear alive.', resourceId: 'cci-panic' },
-  { term: 'Thought record', meaning: 'Writing down a situation, the automatic thought, evidence for and against it, and a balanced alternative.', resourceId: 'cci-panic' },
-  { term: 'Rumination', meaning: 'Going over worries again and again without solving them, which keeps anxiety switched on.', resourceId: 'cci-worry' },
-  { term: 'Catastrophic misinterpretation', meaning: 'Reading a harmless sensation (racing heart, dizziness) as a sign of disaster, which fuels panic.', resourceId: 'cci-health-anxiety' },
+  { term: 'Panic cycle', termBn: 'প্যানিক চক্র', meaning: 'A loop where a body sensation is read as danger, fear rises, sensations get stronger, and the danger reading feels more true.', meaningBn: 'এমন একটি চক্র যেখানে শারীরিক অনুভূতিকে বিপদ ভাবা হয়, ভয় বাড়ে, অনুভূতি আরও তীব্র হয়, আর বিপদের ধারণাটা আরও সত্যি মনে হয়।', resourceId: 'cci-panic' },
+  { term: 'Grounding', termBn: 'গ্রাউন্ডিং', meaning: 'Deliberately noticing the present through your senses to steady yourself when anxiety pulls you into feared futures.', meaningBn: 'উদ্বেগ যখন ভয়ের ভবিষ্যতে টেনে নেয়, তখন ইন্দ্রিয় দিয়ে ইচ্ছা করে বর্তমান লক্ষ করে নিজেকে স্থির করা।', resourceId: 'who-stress' },
+  { term: 'Exposure', termBn: 'মুখোমুখি হওয়া (এক্সপোজার)', meaning: 'Facing a feared situation gradually, in small chosen steps, so your brain learns it can cope.', meaningBn: 'ভয়ের পরিস্থিতির মুখোমুখি ধীরে ধীরে, নিজের বেছে নেওয়া ছোট ধাপে হওয়া, যাতে মস্তিষ্ক শেখে সে সামলাতে পারে।', resourceId: 'nhs-panic' },
+  { term: 'Safety behaviour', termBn: 'নিরাপত্তা আচরণ', meaning: 'Something you do to prevent a feared catastrophe (always carrying water, never being alone) that quietly keeps the fear alive.', meaningBn: 'ভয়ের ঘটনা ঠেকাতে করা কাজ (সবসময় পানি সঙ্গে রাখা, কখনো একা না থাকা), যা নীরবে ভয়টাকে বাঁচিয়ে রাখে।', resourceId: 'cci-panic' },
+  { term: 'Thought record', termBn: 'ভাবনার হিসাব', meaning: 'Writing down a situation, the automatic thought, evidence for and against it, and a balanced alternative.', meaningBn: 'পরিস্থিতি, হঠাৎ আসা ভাবনা, তার পক্ষে ও বিপক্ষে প্রমাণ, আর ভারসাম্যপূর্ণ বিকল্প লিখে রাখা।', resourceId: 'cci-panic' },
+  { term: 'Rumination', termBn: 'বারবার ভাবা (রুমিনেশন)', meaning: 'Going over worries again and again without solving them, which keeps anxiety switched on.', meaningBn: 'সমস্যার সমাধান না করে দুশ্চিন্তা বারবার ঘুরিয়ে ভাবা, যা উদ্বেগ চালু রাখে।', resourceId: 'cci-worry' },
+  { term: 'Catastrophic misinterpretation', termBn: 'ভয়ংকর ভুল ব্যাখ্যা', meaning: 'Reading a harmless sensation (racing heart, dizziness) as a sign of disaster, which fuels panic.', meaningBn: 'ক্ষতিহীন অনুভূতিকে (বুক ধড়ফড়, মাথা ঘোরা) বিপর্যয়ের লক্ষণ ভাবা, যা প্যানিককে বাড়িয়ে তোলে।', resourceId: 'cci-health-anxiety' },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -226,6 +285,9 @@ export interface McqFixedQuestion {
   questionBn: string;
   correct: string;
   distractors: string[];
+  /** Bangla correct answer / distractors, when curated text exists. */
+  correctBn?: string;
+  distractorsBn?: string[];
 }
 
 export interface ReaderDocument {
@@ -233,6 +295,8 @@ export interface ReaderDocument {
   kind: ReaderKind;
   title: string;
   subtitle: string;
+  /** Bangla subtitle, when curated text exists. */
+  subtitleBn?: string;
   sourceLabel: string;
   sourceUrl?: string;
   sourceChecked?: string;
@@ -278,6 +342,7 @@ export function resourceToReaderDocument(r: LearningResource): ReaderDocument {
     kind: 'resource',
     title: r.title,
     subtitle: r.tagline,
+    subtitleBn: r.taglineBn,
     sourceLabel: r.source,
     sourceUrl: r.sourceUrl,
     sourceChecked: r.sourceChecked,
@@ -294,20 +359,20 @@ export function resourceToReaderDocument(r: LearningResource): ReaderDocument {
         titleEn: 'Key takeaways',
         titleBn: 'মূল বিষয়গুলো',
         paragraphsEn: r.keyPoints,
-        paragraphsBn: [],
+        paragraphsBn: r.keyPointsBn,
       },
       {
         id: 'reflect',
         titleEn: 'A moment to reflect',
         titleBn: 'এক মুহূর্ত ভাবুন',
         paragraphsEn: [r.reflectionPrompt],
-        paragraphsBn: [],
+        paragraphsBn: [r.reflectionPromptBn],
       },
     ],
     mcqSourceEn: r.keyPoints,
     mcqDistractorEn: others.flatMap((x) => x.keyPoints),
-    mcqSourceBn: r.summaryBn.flatMap(splitSentences),
-    mcqDistractorBn: others.flatMap((x) => x.summaryBn.flatMap(splitSentences)),
+    mcqSourceBn: r.keyPointsBn,
+    mcqDistractorBn: others.flatMap((x) => x.keyPointsBn),
     mcqFixed: [],
   };
 }
@@ -326,7 +391,7 @@ export function bookToReaderDocument(b: BookRec): ReaderDocument {
         titleEn: 'Why we recommend it',
         titleBn: 'কেন এই বইটি সুপারিশ করছি',
         paragraphsEn: [b.why],
-        paragraphsBn: [],
+        paragraphsBn: [b.whyBn],
       },
       {
         id: 'getting-it',
@@ -356,6 +421,8 @@ export function bookToReaderDocument(b: BookRec): ReaderDocument {
         questionBn: `“${b.title}” বইটি এখানে কেন সুপারিশ করা হয়েছে?`,
         correct: b.why,
         distractors: others.map((x) => x.why),
+        correctBn: b.whyBn,
+        distractorsBn: others.map((x) => x.whyBn),
       },
       {
         questionEn: `Which book did ${b.author} write?`,
@@ -643,8 +710,8 @@ export function generateMcqRound(
     const q = buildQuestion(
       `${doc.id}:fixed:${i}`,
       lang === 'bn' ? fixed.questionBn : fixed.questionEn,
-      fixed.correct,
-      fixed.distractors,
+      lang === 'bn' && fixed.correctBn ? fixed.correctBn : fixed.correct,
+      lang === 'bn' && fixed.distractorsBn ? fixed.distractorsBn : fixed.distractors,
       `${doc.id}:${lang}:${round}:fixed:${i}`,
     );
     if (q) questions.push(q);
@@ -659,7 +726,7 @@ export function generateMcqRound(
         ? 'নিচের কোন বাক্যটি এই প্রবন্ধের সারাংশ থেকে নেওয়া?'
         : "Which statement is from this article's abstract?"
       : lang === 'bn' && doc.mcqSourceBn.length
-        ? `নিচের কোনটি “${doc.title}”-এর সংক্ষেপের অংশ?`
+        ? `নিচের কোনটি “${doc.title}”-এর মূল বিষয়গুলোর একটি?`
         : `Which of these is a key takeaway from “${doc.title}”?`;
 
   const rotated = seededShuffle(source, `${doc.id}:${lang}:${round}:source`);

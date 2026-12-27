@@ -339,7 +339,7 @@ export function clearLocalFeatureData(uid?: string | null): void {
         'psw_daily_checkins', 'psw_checkin_learned', 'psw_pending_sync',
         'psw_drama_triangle_reflections', 'psw_drama_triangle_recent',
         'psw_journal_draft', 'psw_trusted_contacts', 'psw_emergency_contacts',
-        'psw_support_messages_enc', 'psw_islamic_comfort_opt_in',
+        'psw_support_messages_enc', 'psw_islamic_comfort_opt_in', 'psw_faith_choice',
         'psw_checkin_reminder', 'psw_toolbox', 'psw_chat_provider',
         'psw_keyless_model', 'psw_openrouter_key', 'psw_openrouter_model',
         'psw_sync_key',

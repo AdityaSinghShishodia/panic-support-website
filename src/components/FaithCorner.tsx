@@ -1,7 +1,9 @@
 /**
- * Faith Corner — an OPTIONAL, separate space for spiritual reflection.
- * General motivational notes and Islamic content remain clearly separated.
- * Time-by-time auto-updating cards rotate hourly with verified sources.
+ * Faith Corner — an OPTIONAL, separate space for reflection (#350).
+ * A neutral chooser offers Islam, Hinduism, Christianity, and
+ * secular/agnostic reflection side by side; nothing is pre-selected
+ * or pushed, and only the path the user self-selects is shown.
+ * General motivational notes remain clearly separated from all of it.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -48,6 +50,8 @@ import {
 import { IconHands } from './icons';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
 import DhikrCounter from './DhikrCounter';
+import FaithChooser from './FaithChooser';
+import FaithPathSection from './FaithPathSection';
 
 function QuranCard({
   title,
@@ -109,9 +113,9 @@ function QuranCard({
 export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}) {
   const { user } = useAuth();
   const { tr } = useLanguage();
-  // Islamic content is hidden unless the user explicitly opts in (#125).
-  const { optedIn: islamicOptedIn, setOptedIn: setIslamicOptedIn } =
-    useIslamicComfort();
+  // Faith content is hidden until the user self-selects a path
+  // (#350); islamicOptedIn is true only for the Islam path.
+  const { faithChoice, optedIn: islamicOptedIn } = useIslamicComfort();
   const uid = user?.uid ?? null;
   const { items, error: loadError } = useCollection<FaithNote>(uid, 'faithNotes');
   const { items: adminContent } = useSiteContent(['faith', 'motivational']);
@@ -202,12 +206,21 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
   return (
     <Screen>
       <PageHeader
-        kicker="Optional · Auto-updates hourly"
-        title="Quotes & Faith corner"
+        kicker={tr(
+          'Optional · Auto-updates hourly',
+          'ঐচ্ছিক · প্রতি ঘণ্টায় হালনাগাদ হয়',
+        )}
+        title={tr('Quotes & Faith corner', 'উক্তি ও বিশ্বাসের কোণ')}
         sub={
-          islamicOptedIn
-            ? 'Motivational reflections for anyone, plus optional verified Islamic reflections.'
-            : 'Motivational reflections for anyone. Islamic comfort content is available if you choose to turn it on below.'
+          faithChoice !== null
+            ? tr(
+                'Motivational reflections for anyone, plus the faith or reflection path you chose below.',
+                'সবার জন্য অনুপ্রেরণামূলক ভাবনা, সঙ্গে নিচে আপনার বেছে নেওয়া ধর্ম বা ভাবনার পথ।',
+              )
+            : tr(
+                'Motivational reflections for anyone. Faith or secular reflection content is available below only if you choose a path yourself.',
+                'সবার জন্য অনুপ্রেরণামূলক ভাবনা। ধর্মীয় বা ধর্মনিরপেক্ষ ভাবনার বিষয়বস্তু নিচে আছে, শুধু আপনি নিজে পথ বাছলেই।',
+              )
         }
       />
       <LoadErrorNotice message={loadError} />
@@ -287,7 +300,12 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         )}
       </div>
 
-      <SectionTitle sub="General supportive notes for anyone in a hard moment — separate from the Islamic content below.">
+      <SectionTitle
+        sub={tr(
+          'General supportive notes for anyone in a hard moment — separate from the faith and reflection content below.',
+          'কঠিন মুহূর্তে সবার জন্য সাধারণ সহায়ক নোট — নিচের ধর্ম ও ভাবনার বিষয়বস্তু থেকে আলাদা।',
+        )}
+      >
         Motivational notes
       </SectionTitle>
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -306,43 +324,43 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
       </SectionTitle>
       <WebNotes notes={MOTIVATIONAL_WEB_NOTES} ariaLabel="motivational speaker notes" />
 
-      <SectionTitle sub="Optional Qur’an and dua content for practicing Muslims who choose to see it.">
-        Islamic reflections
+      <SectionTitle
+        sub={tr(
+          'Islam, Hinduism, Christianity, or secular/agnostic reflection — equal options, nothing pre-selected, changeable or clearable at any time here or in Settings.',
+          'ইসলাম, হিন্দুধর্ম, খ্রিস্টধর্ম, বা ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা — সমান বিকল্প, কিছুই আগে থেকে বেছে দেওয়া নয়, এখানে বা সেটিংসে যেকোনো সময় বদলানো বা মোছা যায়।',
+        )}
+      >
+        {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
       </SectionTitle>
+      <Card className="mb-8">
+        <FaithChooser />
+      </Card>
 
-      {!islamicOptedIn ? (
+      {faithChoice === null && (
         <Card className="mb-8">
-          <p className="mb-3 text-sm leading-relaxed text-mist-300">
-            Islamic comfort content — verified Qur’an verses, duas, and notes
-            from sheikhs — is hidden by default and kept separate from the
-            general motivational notes above. If you are a practicing Muslim
-            and would like to see it, you can turn it on. It is offered as a
-            faith practice, not as medical treatment, and your choice stays
-            only on this device.
+          <p className="text-sm leading-relaxed text-mist-300">
+            {tr(
+              'No faith or reflection path is shown, because you have not chosen one — and you never have to. The motivational notes above are for anyone, and the reflection notes below are yours either way.',
+              'কোনো ধর্ম বা ভাবনার পথ দেখানো হচ্ছে না, কারণ আপনি কোনোটিই বাছেননি — বাছতেই হবে এমনও নয়। ওপরের অনুপ্রেরণামূলক নোট সবার জন্য, আর নিচের ভাবনার নোট যেভাবেই হোক আপনারই।',
+            )}
           </p>
-          <button
-            type="button"
-            onClick={() => setIslamicOptedIn(true)}
-            className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-500/15 px-4 py-2 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
-          >
-            Show Islamic comfort content
-          </button>
         </Card>
-      ) : (
+      )}
+
+      {faithChoice !== null && faithChoice !== 'islam' && (
+        <FaithPathSection choice={faithChoice} />
+      )}
+
+      {islamicOptedIn && (
         <>
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs leading-relaxed text-mist-500">
-              Shown because you turned it on. You can hide it again at any
-              time; nothing about this choice leaves this device.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIslamicOptedIn(false)}
-              className="inline-flex min-h-10 items-center rounded-full border border-night-700 px-3 py-1.5 text-xs font-medium text-mist-300 hover:text-mist-50"
-            >
-              Hide Islamic comfort content
-            </button>
-          </div>
+          <SectionTitle
+            sub={tr(
+              'Verified Qur’an and dua content, shown because you chose the Islam path.',
+              'যাচাই করা কুরআন ও দোয়ার বিষয়বস্তু, আপনি ইসলামের পথ বেছে নিয়েছেন বলেই দেখানো হচ্ছে।',
+            )}
+          >
+            {tr('Islamic reflections', 'ইসলামিক ভাবনা')}
+          </SectionTitle>
 
       <SectionTitle sub="Tap to count, one-handed, at your own pace. No streaks or scores.">
         Dhikr counter

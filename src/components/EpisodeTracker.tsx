@@ -9,7 +9,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
-import { addItem, deleteItem, setUserDoc, updateItem } from '../lib/db';
+import {
+  addItem,
+  deleteItem,
+  getUserDoc,
+  setUserDoc,
+  updateItem,
+} from '../lib/db';
 import type { EpisodeClassification } from '../types';
 import type { DailyCheckIn } from '../lib/checkin';
 import { localDateKey } from '../lib/checkin';
@@ -109,7 +115,8 @@ export default function EpisodeTracker() {
     loading,
     error: loadError,
   } = useCollection<EpisodeWithId>(uid, 'episodes');
-  const { items: checkins } = useCollection<DailyCheckIn>(uid, 'dailyCheckins');
+  const { items: checkins, loading: checkinsLoading } =
+    useCollection<DailyCheckIn>(uid, 'dailyCheckins');
   const { items: sleepLogs, loading: sleepLoading } = useCollection<
     import('../lib/canonicalData').SleepLogWithId
   >(uid, 'sleepLogs');
@@ -133,21 +140,53 @@ export default function EpisodeTracker() {
   // tracker shows them even if Daily Check-in was never opened.
   const migrationDone = useRef(false);
   useEffect(() => {
-    if (!uid || loading || sleepLoading || moodLoading || migrationDone.current)
+    if (
+      !uid ||
+      loading ||
+      checkinsLoading ||
+      sleepLoading ||
+      moodLoading ||
+      migrationDone.current
+    )
       return;
     migrationDone.current = true;
     const validCheckins = checkins.filter(
       (c) => typeof c.date === 'string' && typeof c.sleepHours === 'number',
     );
     if (validCheckins.length === 0) return;
-    const writes = planMigration({
-      checkins: validCheckins,
-      episodes: rawItems,
-      sleepLogs,
-      moodLogs,
-      now: Date.now(),
-    });
     void (async () => {
+      // Delete tombstones first (like DailyCheckIn): without them,
+      // opening the tracker recreates an episode/check-in the user
+      // deleted when the check-in copy is stale.
+      let deletedCheckinDates: Record<string, number> = {};
+      let deletedEpisodeIds: Record<string, number> = {};
+      try {
+        const [dc, de] = await Promise.all([
+          getUserDoc<{ dates?: Record<string, number> }>(
+            uid,
+            'settings',
+            'deletedCheckins',
+          ),
+          getUserDoc<{ ids?: Record<string, number> }>(
+            uid,
+            'settings',
+            'deletedEpisodes',
+          ),
+        ]);
+        deletedCheckinDates = dc?.dates ?? {};
+        deletedEpisodeIds = de?.ids ?? {};
+      } catch {
+        /* tombstones best-effort; deterministic ids still dedupe */
+      }
+      const writes = planMigration({
+        checkins: validCheckins,
+        episodes: rawItems,
+        sleepLogs,
+        moodLogs,
+        deletedCheckinDates,
+        deletedEpisodeIds,
+        now: Date.now(),
+      });
       for (const w of writes) {
         try {
           await setUserDoc(uid, w.collection, w.id, w.data);
@@ -157,7 +196,7 @@ export default function EpisodeTracker() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, loading, sleepLoading, moodLoading]);
+  }, [uid, loading, checkinsLoading, sleepLoading, moodLoading]);
 
   // The hook returns documents oldest-first; show history newest-first
   // without mutating the hook's array. The id tie-breaker keeps the order stable.
@@ -344,6 +383,26 @@ export default function EpisodeTracker() {
     try {
       const episode = items.find((e) => e.id === id);
       await deleteItem(uid, 'episodes', id);
+      // Hidden duplicate: a checkin_{date} doc shadowed behind this
+      // manual linked record must go too, or the deleted panic
+      // resurfaces as the day's linked episode.
+      const linkedDate =
+        episode?.linkedCheckinDate ??
+        (id.startsWith('checkin_') ? id.slice('checkin_'.length) : null);
+      if (linkedDate) {
+        for (const dup of rawItems.filter(
+          (e) =>
+            e.id !== id &&
+            (e.id === checkinEpisodeId(linkedDate) ||
+              (e.linkedCheckinDate === linkedDate && e.source === 'checkin')),
+        )) {
+          try {
+            await deleteItem(uid, 'episodes', dup.id);
+          } catch {
+            /* tombstone below still guards migration */
+          }
+        }
+      }
       if (episode?.linkedCheckinDate || id.startsWith('checkin_')) {
         const date = episode?.linkedCheckinDate ?? id.slice('checkin_'.length);
         const now = Date.now();

@@ -8,25 +8,48 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
-- 2026-12-25: The Offline CBT Guide now follows the conversation: grounding for
+- 2026-12-27: Medicine & routine reminders (#358): medicine/exercise/breathing
+  reminders with a taken/skipped log and calendar export. Signed-in reminders
+  sync to the account database (`routineItems`/`routineLog`, owner-only;
+  admin/moderators cannot read them) with an AES-GCM-encrypted on-device
+  cache; guest reminders stay on the device only.
+- 2026-12-27: Emergency contacts are now AES-GCM-encrypted at rest on the
+  device (CodeQL #8/#9 fix); signed-in trusted contacts sync privately to
+  Firestore with the encrypted on-device cache.
+- 2026-12-27: Desktop/laptop layout width (#354), guest Sign-in pills removed
+  from navigation (#355), sticky app header with day/night and Bangla/English
+  toggles (#356), and decluttered Settings copy (#357).
+- 2026-12-26: Guest mode: panic tools, games, helplines, hospitals, learning,
+  chat, check-in and reminders without an account; guest data is saved only
+  on the device in a separate guest scope. Journal and episode history remain
+  sign-in features.
+- 2026-12-26: Synced settings and trusted contacts, "Reach someone" auto-email
+  (FormSubmit by default — the first email to each recipient is an activation
+  link they must tap once; EmailJS only if configured), hospitals ranked by
+  driving time with verified numbers, Learning in-app reader with AI
+  summary/translate and MCQ practice, and full Bangla coverage.
+- 2026-12-26: The Offline CBT Guide (#351) now follows the conversation: grounding for
   panic, one tiny step for low energy, and testing a worried thought move forward
   step by step instead of restarting. It replies in English, Bangla or romanized
   Bangla, varies its wording, and can mention an earlier answer. It works this
   out from the chat on screen and stores nothing extra. Its crisis replies list
   Kaan Pete Roi, with its hours, after 999.
-- 2026-12-25: Moderator system for the `/admin` console: the owner admin can
+- 2026-12-26: Moderator system for the `/admin` console: the owner admin can
   appoint/remove moderators by verified email (or from the user directory);
   moderators sign in with that email to view the overview and read-only user
   directory and manage site notes, with a role badge, English/Bangla strings,
   directory search/sort/expandable details, and content search plus
-  section/status filters. Until the new Firestore rules are published, the
-  console shows a guidance banner while admin access keeps working.
+  section/status filters. Moderator access needs the current Firestore rules
+  published; if the console ever shows a rules reminder, republish
+  `firestore.rules`.
+- 2026-12-25: Crisis-language detection in Bangla and romanized Bangla (#348).
 - 2026-12-25: About page contributors now update automatically from GitHub
   (compact avatar chips, capped with a show-more toggle; bundled snapshot
   fallback when offline or rate-limited).
 - 2026-12-25: New green leaf logo across the sidebar, mobile header, About
   page (slightly larger, fully visible), favicon, PWA icons (including
-  maskable), and social preview image, replacing the previous logo.
+  maskable), and social preview image, replacing the previous logo (the
+  2026-12-23 orb-and-leaf logo below was replaced again by this one).
 - 2026-12-23: Five new calm themes (Ocean Mist, Forest Sage, Lavender Dusk,
   Rose Dawn, Midnight) alongside Day, Night, and Read, with a swatch picker in
   Settings and Bangla theme names.

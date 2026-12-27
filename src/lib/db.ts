@@ -28,7 +28,7 @@ import {
   FIRESTORE_COLLECTIONS,
   clearLocalData,
   deterministicImportId,
-  exportLocalData,
+  exportLocalDataWithReport,
   importLocalData,
   tombstoneHash,
   validateBackup,
@@ -139,6 +139,10 @@ export interface ExportV2 {
   local: Record<string, unknown>;
   /** Firestore collections, also mirrored at top level for older readers. */
   firestore: Record<string, ImportRow[]>;
+  /** Local store ids that could not be read and were omitted, if any.
+   *  Present only on a partial export so Settings can say so honestly
+   *  instead of reporting a complete success. Ignored on import. */
+  exportWarnings?: string[];
   [collection: string]: unknown;
 }
 
@@ -168,13 +172,14 @@ async function exportFirestore(
  */
 export async function exportUserDataV2(uid: string | null): Promise<ExportV2> {
   const firestore = uid ? await exportFirestore(uid) : {};
-  const local = await exportLocalData(uid);
+  const { data: local, failedStores } = await exportLocalDataWithReport(uid);
   return {
     schemaVersion: 2,
     app: 'panic-support-website',
     exportedAt: Date.now(),
     local,
     firestore,
+    ...(failedStores.length ? { exportWarnings: failedStores } : {}),
     ...firestore,
   };
 }
@@ -246,7 +251,11 @@ export async function wipeUserData(
   if (opts.keepTombstone !== false) {
     await setUserDoc(uid, 'settings', 'dataTombstones', {
       wipedAt: Date.now(),
-      deletedHashes: [...deletedHashes].slice(-5000),
+      // Retention: hashes are ~13 chars, so 20k stays well under
+      // the 1 MiB settings-doc limit while covering a long-lived
+      // account; older hashes dropping off only weakens the
+      // pre-wipe-import guard for the oldest records.
+      deletedHashes: [...deletedHashes].slice(-20000),
       updatedAt: Date.now(),
     });
   }
@@ -341,9 +350,26 @@ async function importFirestore(
         skippedDeleted += 1;
         continue;
       }
-      // A synced API key is never imported (exports redact it anyway).
+      // A synced API key is never imported (exports redact it anyway),
+      // and the whole settings/openrouter doc is skipped: writing it
+      // without the required `key` is denied by firestore.rules
+      // hasOnly(['key','model','updatedAt']) when no synced doc exists
+      // yet, which used to abort the restore mid-import.
+      if (col === 'settings' && id === 'openrouter') continue;
       if (col === 'settings' && 'key' in fields) delete fields.key;
-      if (typeof fields.createdAt !== 'number' || fields.createdAt <= 0) {
+      // Fixed docs whose rules use keys().hasOnly(...) without
+      // createdAt (plans/safety-plan, copingCards/default,
+      // settings/trustedContacts): never stamp it, and strip one a
+      // backup may carry, or the whole batch is rules-denied.
+      // Other settings docs are fixed docs too; createdAt only
+      // pollutes them. Rules are NOT weakened for this.
+      const noCreatedAt =
+        col === 'plans' || col === 'copingCards' || col === 'settings';
+      if (noCreatedAt) delete fields.createdAt;
+      if (
+        !noCreatedAt &&
+        (typeof fields.createdAt !== 'number' || fields.createdAt <= 0)
+      ) {
         const fromDate =
           typeof row.date === 'string'
             ? Date.parse(`${row.date}T12:00:00`)
@@ -354,6 +380,17 @@ async function importFirestore(
             : Number.isFinite(fromDate)
               ? fromDate
               : opts.exportedAt) || Date.now();
+      }
+      // Rules require routineItems.updatedAt > 0; an imported 0 would
+      // be permanently rejected and poison the pending-sync queue.
+      if (
+        col === 'routineItems' &&
+        (typeof fields.updatedAt !== 'number' || fields.updatedAt <= 0)
+      ) {
+        fields.updatedAt =
+          typeof fields.createdAt === 'number' && fields.createdAt > 0
+            ? fields.createdAt
+            : Date.now();
       }
       prepared.push({ id, fields });
     }

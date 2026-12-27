@@ -19,10 +19,16 @@ import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
 import { useRoutineReminders } from './hooks/useRoutineReminders';
 import {
+  SNOOZE_MINUTES,
   logOccurrence,
   snoozeOccurrence,
   type RoutineOccurrence,
 } from './lib/routine';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  type DataScope,
+} from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
 import AppFooter from './components/AppFooter';
 import PinLockScreen from './components/PinLockScreen';
@@ -33,8 +39,11 @@ import {
   PIN_LOCK_EVENT,
   clearPin,
   hasPin,
+  isPinIdleExpired,
   isUnlockedForSession,
+  lockNow,
   markUnlocked,
+  touchPinActivity,
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
@@ -103,7 +112,14 @@ function Shell() {
   const [authOpen, setAuthOpen] = useState(false);
   const isGuest = !user && guestMode && !authOpen;
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
-  const [routineDue, setRoutineDue] = useState<RoutineOccurrence | null>(null);
+  // Scope-tagged: a due banner belongs to the account/guest scope it
+  // fired in. It is cleared on any scope/auth change and its actions
+  // re-check the scope, so a previous account's medicine name is
+  // never shown to (or logged into) the next scope on this device.
+  const [routineDue, setRoutineDue] = useState<{
+    occurrence: RoutineOccurrence;
+    scope: DataScope;
+  } | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
   // Optional device PIN lock (#80): locked on fresh load until unlocked
@@ -117,6 +133,35 @@ function Shell() {
     window.addEventListener(PIN_LOCK_EVENT, onLockNow);
     return () => window.removeEventListener(PIN_LOCK_EVENT, onLockNow);
   }, []);
+
+  // PIN idle auto-lock (F18): re-lock an unlocked signed-in session
+  // after 15 idle minutes. Panic Mode / emergency alert are exempt —
+  // help is never interrupted or blocked — and activity there counts
+  // as activity. Guest mode has no PIN session to lock.
+  useEffect(() => {
+    if (!user || pinLocked || !hasPin()) return;
+    const onActivity = () => touchPinActivity();
+    const checkIdle = () => {
+      if (panicOpen || guestPanicOpen || showEmergencyAlert) {
+        touchPinActivity();
+        return;
+      }
+      if (isPinIdleExpired()) {
+        lockNow();
+        setPinLocked(true);
+      }
+    };
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    document.addEventListener('visibilitychange', checkIdle);
+    const timer = window.setInterval(checkIdle, 30_000);
+    return () => {
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      document.removeEventListener('visibilitychange', checkIdle);
+      window.clearInterval(timer);
+    };
+  }, [user, pinLocked, panicOpen, guestPanicOpen, showEmergencyAlert]);
 
   useEffect(() => {
     const syncRoute = () => { setAdminRoute(isAdminLocation()); setAboutRoute(isAboutLocation()); };
@@ -161,8 +206,8 @@ function Shell() {
         setPanicOpen(false);
         setShowEmergencyAlert(false);
         setMoreOpen(false);
-        setMoreView(null);
-        setTab('practice');
+        setTab('more');
+        setMoreView('checkin');
         notification.close();
       };
     }
@@ -175,7 +220,9 @@ function Shell() {
   useRoutineReminders(
     Boolean(user) || isGuest,
     ({ occurrence, notified }) => {
-      if (!notified) setRoutineDue(occurrence);
+      if (!notified) {
+        setRoutineDue({ occurrence, scope: getActiveDataScope() });
+      }
     },
     (occurrence) => {
       if (!('Notification' in window) || Notification.permission !== 'granted') {
@@ -201,8 +248,31 @@ function Shell() {
     },
   );
 
-  // Signed-in medicine/routine sync: pull the account database copy,
-  // merge guest rows once, flush queued writes; retry on reconnect.
+  // Drop any due banner the moment the data scope or signed-in
+  // identity changes (sign-out, account switch, guest -> sign-in):
+  // it names the previous scope's medicine.
+  const routineScopeUid = user?.uid ?? null;
+  useEffect(() => {
+    // Mismatch only: an unconditional clear would also wipe a banner
+    // that legitimately fired for the current scope on mount, or
+    // one the reminder hook just fired for the new scope.
+    setRoutineDue((current) =>
+      current && current.scope !== routineScopeUid ? null : current,
+    );
+  }, [routineScopeUid, isGuest]);
+  useEffect(() => {
+    const clearDue = () =>
+      setRoutineDue((current) =>
+        current && current.scope !== getActiveDataScope() ? null : current,
+      );
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+    return () =>
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+  }, []);
+
+  // Signed-in medicine/routine sync: pull the account database copy
+  // and flush queued writes; retry on reconnect. Guest rows are
+  // never adopted into the account (see lib/routine).
   // Failure (offline / rules not published) keeps local data working.
   useEffect(() => {
     if (!user || needsEmailVerification(user)) return;
@@ -466,7 +536,7 @@ function Shell() {
       case 'faith':
         return <FaithCorner onSignIn={() => setAuthOpen(true)} />;
       case 'settings':
-        return <Settings />;
+        return <Settings onSignIn={() => setAuthOpen(true)} />;
       case 'emergency-map':
         return <EmergencyMap />;
       default:
@@ -484,7 +554,6 @@ function Shell() {
             onMore={goMore}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
-            onSignIn={() => setAuthOpen(true)}
           />
         );
       case 'journal':
@@ -529,7 +598,7 @@ function Shell() {
             // (a 100dvh chat plus an in-flow footer left a blank scroll
             // block and clipped the rail). Bottom padding reserves room for
             // the fixed mobile tab bar; desktop uses a sidebar instead.
-            'flex h-dvh flex-col overflow-hidden pb-[calc(5.6rem+env(safe-area-inset-bottom))] lg:pb-0'
+            'flex h-dvh flex-col overflow-hidden pb-[calc(5.6rem+env(safe-area-inset-bottom))] lg:pb-0 [@media(max-height:600px)]:[&>header]:hidden'
           : 'min-h-dvh'
       }`}
     >
@@ -581,6 +650,9 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        emergencyUid={user?.uid ?? null}
+        emergencySenderName={user?.displayName ?? undefined}
+        emergencySenderEmail={user?.email ?? undefined}
         guest={isGuest}
       />
       <main
@@ -602,7 +674,10 @@ function Shell() {
       {!onChatScreen && <AppFooter />}
 
       {/* Routine reminder due while the tab is visible. */}
-      {routineDue && !panicOpen && !showEmergencyAlert && (
+      {routineDue &&
+        routineDue.scope === getActiveDataScope() &&
+        !panicOpen &&
+        !showEmergencyAlert && (
         <div
           role="status"
           className="card-surface fixed inset-x-3 bottom-24 z-50 rounded-3xl p-4 lg:inset-x-auto lg:bottom-6 lg:right-6 lg:w-96"
@@ -610,17 +685,26 @@ function Shell() {
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
             {tr('Reminder', 'রিমাইন্ডার')}
           </p>
-          <p className="mt-1 font-medium text-mist-50">{routineDue.item.name}</p>
+          <p className="mt-1 font-medium text-mist-50">{routineDue.occurrence.item.name}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
               onClick={() => {
-                logOccurrence(routineDue.itemId, routineDue.scheduledFor, 'taken');
+                // Scope guard: log only into the scope the banner
+                // fired in, and only if that scope is still active.
+                if (getActiveDataScope() === routineDue.scope) {
+                  logOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    'taken',
+                    routineDue.scope,
+                  );
+                }
                 setRoutineDue(null);
               }}
             >
-              {routineDue.item.type === 'medicine'
+              {routineDue.occurrence.item.type === 'medicine'
                 ? tr('Taken', 'নেওয়া হয়েছে')
                 : tr('Done', 'করা হয়েছে')}
             </button>
@@ -628,7 +712,14 @@ function Shell() {
               type="button"
               className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
               onClick={() => {
-                snoozeOccurrence(routineDue.itemId, routineDue.scheduledFor);
+                if (getActiveDataScope() === routineDue.scope) {
+                  snoozeOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    SNOOZE_MINUTES,
+                    routineDue.scope,
+                  );
+                }
                 setRoutineDue(null);
               }}
             >

@@ -1,0 +1,252 @@
+/**
+ * Blueprint P0 hardening tests (F32/F19 directory privacy, F09/F33
+ * verified listings, F18 persistence + PIN idle-lock, F15 AI guard).
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  canViewUserDirectory,
+  isModeratorGrantActive,
+  moderatorHasScope,
+} from './admin';
+import {
+  persistenceForRememberMe,
+  readAuthPersistenceChoice,
+  writeAuthPersistenceChoice,
+} from './authPersistence';
+import {
+  CHAT_PROMPT_VERSION,
+  CRISIS_SAFETY_BLOCK,
+  appendCrisisSafetyBlock,
+} from './chatRequest';
+import {
+  PIN_IDLE_TIMEOUT_MS,
+  isPinIdleExpired,
+  isUnlockedForSession,
+  lockNow,
+  markUnlocked,
+  touchPinActivity,
+} from './pinLock';
+import { isHelplineStale } from './emergencyContacts';
+
+const firestoreMocks = vi.hoisted(() => ({
+  Timestamp: {
+    fromMillis: vi.fn((ms: number) => ({
+      kind: 'timestamp',
+      ms,
+      toMillis: () => ms,
+    })),
+  },
+  collection: vi.fn((...args: unknown[]) => ({ kind: 'collection', args })),
+  deleteDoc: vi.fn(),
+  doc: vi.fn((...args: unknown[]) => ({ kind: 'doc', args })),
+  getDoc: vi.fn(),
+  getDocs: vi.fn(),
+  orderBy: vi.fn((...args: unknown[]) => ({ kind: 'orderBy', args })),
+  query: vi.fn((...args: unknown[]) => ({ kind: 'query', args })),
+  setDoc: vi.fn(),
+}));
+vi.mock('firebase/firestore', () => firestoreMocks);
+vi.mock('./firestore', () => ({ db: { kind: 'db' } }));
+
+import {
+  appointModerator,
+  checkOwnModeratorStatus,
+  listAdminUsers,
+  syncOwnDirectorySummary,
+} from './adminSync';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+  firestoreMocks.doc.mockImplementation((...args: unknown[]) => ({
+    kind: 'doc',
+    args,
+  }));
+  firestoreMocks.collection.mockImplementation((...args: unknown[]) => ({
+    kind: 'collection',
+    args,
+  }));
+});
+
+describe('F32/F19 minimal directory', () => {
+  it('only the admin may view the directory', () => {
+    expect(canViewUserDirectory('admin')).toBe(true);
+    expect(canViewUserDirectory('moderator')).toBe(false);
+    expect(canViewUserDirectory('none')).toBe(false);
+  });
+
+  it('sync writes identity only: zero counts, lastActiveAt = joined', async () => {
+    firestoreMocks.getDoc.mockResolvedValue({ exists: () => false });
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    await syncOwnDirectorySummary(
+      {
+        uid: 'u1',
+        displayName: 'Sara',
+        email: 'sara@example.com',
+        providerData: [{ providerId: 'password' }],
+        metadata: { creationTime: '2026-01-01T00:00:00.000Z' },
+      } as never,
+      true,
+    );
+    const written = firestoreMocks.setDoc.mock.calls[0][1];
+    expect(written.createdAt).toBe(Date.parse('2026-01-01T00:00:00.000Z'));
+    expect(written.lastActiveAt).toBe(written.createdAt);
+    expect(Object.values(written.stats)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    // No per-collection counting reads happen any more.
+    expect(firestoreMocks.collection).not.toHaveBeenCalled();
+  });
+
+  it('listAdminUsers strips legacy counts/last-active on read', async () => {
+    firestoreMocks.getDocs.mockResolvedValue({
+      docs: [
+        {
+          id: 'u1',
+          data: () => ({
+            uid: 'u1',
+            displayName: 'Sara',
+            email: 'sara@example.com',
+            provider: 'password',
+            createdAt: 1000,
+            lastActiveAt: 999_000,
+            stats: {
+              episodes: 5,
+              thoughtRecords: 6,
+              practiceSessions: 7,
+              moodLogs: 8,
+              sleepLogs: 9,
+              faithNotes: 10,
+              reflections: 11,
+            },
+          }),
+        },
+      ],
+    });
+    const [entry] = await listAdminUsers();
+    expect(entry.lastActiveAt).toBe(1000);
+    expect(Object.values(entry.stats)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(firestoreMocks.orderBy).toHaveBeenCalledWith('createdAt', 'desc');
+  });
+});
+
+describe('F19 moderator expiry + scope', () => {
+  it('grant activity: future expiry active, past expired, legacy active', () => {
+    const now = 1_800_000_000_000;
+    expect(isModeratorGrantActive({ expiresAt: now + 1 }, now)).toBe(true);
+    expect(isModeratorGrantActive({ expiresAt: now - 1 }, now)).toBe(false);
+    expect(isModeratorGrantActive({ expiresAt: 0 }, now)).toBe(true);
+    expect(isModeratorGrantActive(null, now)).toBe(false);
+    expect(moderatorHasScope({ scopes: [] })).toBe(true);
+    expect(moderatorHasScope({ scopes: ['content'] })).toBe(true);
+    expect(moderatorHasScope({ scopes: ['other'] })).toBe(false);
+  });
+
+  it('expired grant confers no moderator status', async () => {
+    firestoreMocks.getDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({
+        email: 'mod@example.com',
+        expiresAt: { toMillis: () => Date.now() - 1000 },
+        scopes: ['content'],
+      }),
+    });
+    await expect(
+      checkOwnModeratorStatus({
+        email: 'mod@example.com',
+        emailVerified: true,
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('appoint falls back to legacy shape under old rules, honestly', async () => {
+    firestoreMocks.getDoc.mockResolvedValue({ exists: () => false });
+    firestoreMocks.setDoc
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Missing or insufficient permissions.'), {
+          code: 'permission-denied',
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+    const entry = await appointModerator('mod@example.com', 'admin-uid');
+    expect(entry.expiresAt).toBe(0);
+    expect(entry.scopes).toEqual([]);
+    const legacy = firestoreMocks.setDoc.mock.calls[1][1];
+    expect(legacy).not.toHaveProperty('expiresAt');
+    expect(legacy).not.toHaveProperty('scopes');
+  });
+});
+
+describe('F09/F33 helpline staleness', () => {
+  it('fresh verification is not stale; old or bad dates are', () => {
+    const verified = Date.parse('2026-12-26');
+    expect(isHelplineStale('2026-12-26', verified + 86_400_000)).toBe(false);
+    expect(isHelplineStale('2026-12-26', verified + 181 * 86_400_000)).toBe(
+      true,
+    );
+    expect(isHelplineStale('not-a-date')).toBe(true);
+  });
+});
+
+describe('F18 auth persistence choice', () => {
+  it('remember-me maps to LOCAL, shared-device to SESSION, and persists', () => {
+    expect(persistenceForRememberMe(true)).toBe('local');
+    expect(persistenceForRememberMe(false)).toBe('session');
+    expect(readAuthPersistenceChoice()).toBe('local');
+    writeAuthPersistenceChoice('session');
+    expect(readAuthPersistenceChoice()).toBe('session');
+  });
+});
+
+describe('F18 PIN idle-lock', () => {
+  it('unlocked session expires after the idle timeout; activity resets it', () => {
+    markUnlocked();
+    expect(isUnlockedForSession()).toBe(true);
+    const t0 = Date.now();
+    expect(isPinIdleExpired(t0 + PIN_IDLE_TIMEOUT_MS - 60_000)).toBe(false);
+    expect(isPinIdleExpired(t0 + PIN_IDLE_TIMEOUT_MS + 60_000)).toBe(true);
+    touchPinActivity(t0 + PIN_IDLE_TIMEOUT_MS + 60_000);
+    expect(isPinIdleExpired(t0 + PIN_IDLE_TIMEOUT_MS + 61_000)).toBe(false);
+    lockNow();
+    expect(isUnlockedForSession()).toBe(false);
+  });
+});
+
+describe('F15 AI crisis output guard', () => {
+  const crisis = 'I want to kill myself tonight';
+
+  it('appends the deterministic 999 + Kaan block whatever the model said', () => {
+    const out = appendCrisisSafetyBlock('I hear you. Breathe with me.', crisis);
+    expect(out).toContain('I hear you. Breathe with me.');
+    expect(out).toContain('999');
+    expect(out).toContain('09612-119911');
+    expect(out).toContain('3pm-3am');
+    expect(out).toContain('not 24 hours');
+  });
+
+  it('appends in Bangla when the UI language is Bangla', () => {
+    const out = appendCrisisSafetyBlock('আমি শুনছি।', crisis, 'bn');
+    expect(out).toContain(CRISIS_SAFETY_BLOCK.bn);
+    expect(out).toContain('09612-119911');
+  });
+
+  it('does not duplicate when the reply already has both numbers', () => {
+    const reply = 'Call 999 or Kaan Pete Roi 09612-119911 now.';
+    expect(appendCrisisSafetyBlock(reply, crisis)).toBe(reply);
+  });
+
+  it('still appends when only one number is present', () => {
+    const out = appendCrisisSafetyBlock('Please call 999.', crisis);
+    expect(out).toContain('09612-119911');
+  });
+
+  it('leaves non-crisis replies untouched and handles empty replies', () => {
+    expect(appendCrisisSafetyBlock('Nice work today.', 'I feel calmer')).toBe(
+      'Nice work today.',
+    );
+    expect(appendCrisisSafetyBlock('', crisis)).toBe(CRISIS_SAFETY_BLOCK.en);
+  });
+
+  it('prompt version is a dated constant', () => {
+    expect(CHAT_PROMPT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
+  });
+});

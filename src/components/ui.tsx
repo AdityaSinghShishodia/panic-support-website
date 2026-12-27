@@ -141,29 +141,67 @@ export function Field({
   label,
   children,
   hint,
+  error,
   className = '',
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  /**
+   * Field-level validation error. Wired to the control with
+   * `aria-invalid` + `aria-describedby` (merged with the hint id and any
+   * describedby the control already carries), so screen readers announce
+   * it as part of the field instead of as a detached alert.
+   */
+  error?: string;
   className?: string;
 }) {
   const hintId = useId();
+  const errorId = useId();
   const child = Children.count(children) === 1 ? Children.only(children) : null;
-  const described =
-    hint && child && isValidElement(child)
-      ? cloneElement(child as ReactElement<{ 'aria-describedby'?: string }>, {
-          'aria-describedby': hintId,
-        })
-      : children;
+  let described = children;
+  if (child && isValidElement(child)) {
+    const props = child.props as {
+      'aria-describedby'?: string;
+      'aria-invalid'?: boolean | 'true' | 'false';
+    };
+    const describedBy = [
+      props['aria-describedby'],
+      hint ? hintId : undefined,
+      error ? errorId : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (describedBy || error) {
+      described = cloneElement(
+        child as ReactElement<{
+          'aria-describedby'?: string;
+          'aria-invalid'?: boolean;
+        }>,
+        {
+          ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+          ...(error ? { 'aria-invalid': true } : {}),
+        },
+      );
+    }
+  }
+  // Hint/error sit outside the <label> so they do not become part of the
+  // control's accessible name; aria-describedby carries them instead.
   return (
-    <label className={`block mb-4 ${className}`}>
-      <span className="block text-sm font-medium text-mist-300 mb-1.5">
-        {label}
-      </span>
-      {described}
+    <div className={`mb-4 ${className}`}>
+      <label className="block">
+        <span className="block text-sm font-medium text-mist-300 mb-1.5">
+          {label}
+        </span>
+        {described}
+      </label>
       {hint && <span id={hintId} className="block text-xs text-mist-600 mt-1.5 leading-relaxed">{hint}</span>}
-    </label>
+      {error && (
+        <span id={errorId} className="block text-sm text-rosesoft-300 mt-1.5 leading-relaxed">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 

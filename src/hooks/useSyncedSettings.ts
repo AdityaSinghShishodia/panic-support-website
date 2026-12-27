@@ -1,12 +1,16 @@
 /**
  * Cross-device sync for the OpenRouter API key + model.
  *
- * The key is normally kept in this browser's localStorage. With the
- * "Sync across devices" toggle ON, the key + model are also written to
- * Firestore under your own account tree
- * (users/{uid}/settings/openrouter). Firestore rules restrict that path to
- * you alone, so it is never shared with other users. On another device where
- * you sign in, the same code pulls the stored key back into localStorage.
+ * The key is normally kept on this device only, AES-GCM encrypted at
+ * rest (lib/apiKeyStorage). With the "Sync across devices" toggle ON,
+ * the key + model are also written to Firestore under your own
+ * account tree (users/{uid}/settings/openrouter) — that synced copy
+ * is NOT end-to-end encrypted; it is stored unencrypted in the
+ * account database, protected by Firestore rules that restrict the
+ * path to you alone. On another device where you sign in, the same
+ * code pulls the stored key back and re-encrypts it locally. The
+ * Settings copy says this plainly and nudges toward a spend-limited
+ * key.
  *
  * This is opt-in and you can turn it off (or clear the stored key) at any time.
  *
@@ -24,15 +28,19 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../lib/firestore';
 import { getActiveDataScope } from '../lib/dataStores';
+import {
+  SETTINGS_CHANGED_EVENT,
+  getStoredKey,
+  hydrateStoredKey,
+  setStoredKey,
+} from '../lib/apiKeyStorage';
+
+export { SETTINGS_CHANGED_EVENT, getStoredKey, hydrateStoredKey, setStoredKey };
 
 const SYNC_PREF = 'psw_sync_key';
-const KEY_STORAGE = 'psw_openrouter_key';
 const MODEL_STORAGE = 'psw_openrouter_model';
 const DEFAULT_MODEL =
   import.meta.env.VITE_OPENROUTER_MODEL || 'openai/gpt-oss-20b:free';
-
-/** Broadcast after any key/model/sync-pref write in this tab. */
-export const SETTINGS_CHANGED_EVENT = 'psw-settings-changed';
 
 export function notifySettingsChanged() {
   try {
@@ -59,10 +67,6 @@ function writeSlot(key: string, value: string | null) {
   }
 }
 
-export function getStoredKey(): string {
-  return readSlot(KEY_STORAGE);
-}
-
 export function getStoredModel(): string {
   return readSlot(MODEL_STORAGE) || DEFAULT_MODEL;
 }
@@ -73,12 +77,6 @@ export function getSyncPref(): boolean {
 
 export function setSyncPref(on: boolean) {
   writeSlot(SYNC_PREF, String(on));
-  notifySettingsChanged();
-}
-
-/** Write the active scope's key/model slot (preferred over raw keys). */
-export function setStoredKey(key: string) {
-  writeSlot(KEY_STORAGE, key || null);
   notifySettingsChanged();
 }
 
@@ -116,42 +114,50 @@ export function useSyncedSettings(uid: string | null) {
     const unsub = onSnapshot(
       doc(db, 'users', uid, 'settings', 'openrouter'),
       (snap) => {
-        // A late snapshot for a previous account must not write its
-        // key into the now-active account's slot.
-        if (getActiveDataScope() !== uid) return;
-        setError('');
-        if (!snap.exists()) {
-          // No synced copy (never enabled, or turned off on another
-          // device): the toggle must not claim sync is on. Enabling
-          // pushes first and only then flips the pref, so this can
-          // no longer race a just-started enable (see Settings).
-          if (getSyncPref()) setSyncPref(false);
-          setEnabled(false);
-          return;
-        }
+        void (async () => {
+          // A late snapshot for a previous account must not write its
+          // key into the now-active account's slot.
+          if (getActiveDataScope() !== uid) return;
+          // The local key decrypts asynchronously; comparing against a
+          // not-yet-hydrated '' would rewrite (and re-broadcast) the
+          // same key on every snapshot.
+          await hydrateStoredKey();
+          if (getActiveDataScope() !== uid) return;
+          setError('');
+          if (!snap.exists()) {
+            // No synced copy (never enabled, or turned off on another
+            // device): the toggle must not claim sync is on. Enabling
+            // pushes first and only then flips the pref, so this can
+            // no longer race a just-started enable (see Settings).
+            if (getSyncPref()) setSyncPref(false);
+            setEnabled(false);
+            return;
+          }
 
-        const data = snap.data() as { key?: string; model?: string };
-        let changed = false;
-        if (typeof data.key === 'string' && data.key !== getStoredKey()) {
-          writeSlot(KEY_STORAGE, data.key || null);
-          changed = true;
-        }
-        if (
-          typeof data.model === 'string' &&
-          data.model !== readSlot(MODEL_STORAGE)
-        ) {
-          writeSlot(MODEL_STORAGE, data.model);
-          changed = true;
-        }
-        if (!getSyncPref()) {
-          writeSlot(SYNC_PREF, 'true');
-          changed = true;
-        }
-        setEnabled(true);
-        // Settings/AI chat keep their own copies of key+model; tell
-        // them to re-read so a key synced from another device works
-        // immediately, with no reload or remount.
-        if (changed) notifySettingsChanged();
+          const data = snap.data() as { key?: string; model?: string };
+          let changed = false;
+          if (typeof data.key === 'string' && data.key !== getStoredKey()) {
+            // Encrypts at rest locally; broadcasts on its own.
+            void setStoredKey(data.key);
+            changed = true;
+          }
+          if (
+            typeof data.model === 'string' &&
+            data.model !== readSlot(MODEL_STORAGE)
+          ) {
+            writeSlot(MODEL_STORAGE, data.model);
+            changed = true;
+          }
+          if (!getSyncPref()) {
+            writeSlot(SYNC_PREF, 'true');
+            changed = true;
+          }
+          setEnabled(true);
+          // Settings/AI chat keep their own copies of key+model; tell
+          // them to re-read so a key synced from another device works
+          // immediately, with no reload or remount.
+          if (changed) notifySettingsChanged();
+        })();
       },
       (snapshotError) => {
         // Raw Firestore text is developer-facing; log it, show calm copy.
@@ -185,9 +191,14 @@ export async function pushSyncedSettings(
 ) {
   if (!uid || getActiveDataScope() !== uid) return;
   if (!opts?.force && !getSyncPref()) return;
+  // A caller that read the key before local decryption finished may
+  // pass ''; never let that overwrite the synced copy with empty.
+  await hydrateStoredKey();
+  if (getActiveDataScope() !== uid) return;
+  const effectiveKey = key || getStoredKey();
   const { setUserDoc } = await import('../lib/db');
   await setUserDoc(uid, 'settings', 'openrouter', {
-    key,
+    key: effectiveKey,
     model,
     updatedAt: Date.now(),
   });

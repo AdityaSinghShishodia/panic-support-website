@@ -46,6 +46,18 @@ vi.mock('../i18n/LanguageContext', () => ({
   }),
 }));
 
+/** Deterministically flush pending effects/microtasks/macrotasks so a
+ *  negative assertion cannot false-pass on a slow runner (the old
+ *  fixed 50 ms sleep could elapse before the incorrect effect ran). */
+const flushEffects = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+};
+
 const today = localDateKey();
 const yesterday = shiftDateKey(today, -1);
 
@@ -128,7 +140,11 @@ describe('DailyCheckIn canonical sync', () => {
     const calls = vi.mocked(setUserDoc).mock.calls;
     const byCollection = (name: string) => calls.filter((c) => c[1] === name);
     // Check-in itself is a replace write (removed fields must not linger).
-    expect(vi.mocked(replaceUserDoc).mock.calls.filter((c) => c[1] === 'dailyCheckins')).toHaveLength(1);
+    expect(
+      vi
+        .mocked(replaceUserDoc)
+        .mock.calls.filter((c) => c[1] === 'dailyCheckins'),
+    ).toHaveLength(1);
     expect(byCollection('episodes')).toHaveLength(1);
     expect(byCollection('episodes')[0][2]).toBe(`checkin_${today}`);
     expect(byCollection('episodes')[0][3]).toMatchObject({
@@ -255,10 +271,8 @@ describe('DailyCheckIn canonical sync', () => {
       dailyCheckins: [savedCheckin({ note: 'newer cloud', updatedAt: 999999 })],
     };
     rerender(<DailyCheckIn />);
-    // Give effects a chance to (incorrectly) overwrite.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    // Give effects every chance to (incorrectly) overwrite.
+    await flushEffects();
     expect(screen.getByLabelText(/One line about today/)).toHaveValue(
       'my edit',
     );
@@ -278,9 +292,7 @@ describe('DailyCheckIn canonical sync', () => {
     );
     // Cloud snapshot still contains the stale copy (delete in flight).
     rerender(<DailyCheckIn />);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    await flushEffects();
     expect(screen.getByLabelText(/One line about today/)).toHaveValue('');
     expect(
       screen.queryByRole('button', { name: /Delete this day/ }),

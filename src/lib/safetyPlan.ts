@@ -1,4 +1,6 @@
-/** Printable / copyable safety plan helpers (held PR #92). Pure + clipboard. */
+/** Printable / copyable safety plan helpers (held PR #92). Pure + clipboard,
+ *  plus the guest safety plan store (AES-GCM encrypted, device-local). */
+import { createEncryptedObjectStore } from './encryptedObjectStore';
 export interface SafetyPlanFields {
   steps: string;
   contacts: string;
@@ -34,8 +36,9 @@ export const SUGGESTED_COPING_STEP_ITEMS: SuggestedCopingStep[] = [
 ];
 
 /** English suggestions (unchanged) for callers that only need the text. */
-export const SUGGESTED_COPING_STEPS: string[] =
-  SUGGESTED_COPING_STEP_ITEMS.map((step) => step.en);
+export const SUGGESTED_COPING_STEPS: string[] = SUGGESTED_COPING_STEP_ITEMS.map(
+  (step) => step.en,
+);
 
 /** Parse free-text coping steps into clean individual step items. */
 export function parsePlanSteps(stepsText: string): string[] {
@@ -47,7 +50,9 @@ export function parsePlanSteps(stepsText: string): string[] {
 
 /** Serialize coping step items back to readable numbered safety-plan text. */
 export function formatPlanSteps(items: string[]): string {
-  const clean = items.map((s) => s.replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean);
+  const clean = items
+    .map((s) => s.replace(/\s*\n+\s*/g, ' ').trim())
+    .filter(Boolean);
   return clean.map((item, idx) => `${idx + 1}. ${item}`).join('\n\n');
 }
 
@@ -61,10 +66,23 @@ export function parsePlanLines(text: string): string[] {
 
 /** Format individual emergency note items back to newline-separated text. */
 export function formatPlanLines(items: string[]): string {
-  return items.map((item) => item.replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean).join('\n');
+  return items
+    .map((item) => item.replace(/\s*\n+\s*/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
 }
 
 export type SafetyPlanLang = 'en' | 'bn';
+
+/**
+ * Built-in crisis line prepended to every printed/copied safety plan,
+ * so the numbers are there even if the user never typed them into
+ * their own notes. 999 first; Kaan Pete Roi with its real hours.
+ */
+export const SAFETY_PLAN_CRISIS_LINE: Record<SafetyPlanLang, string> = {
+  en: 'In immediate danger, call 999 first (free, 24/7). Kaan Pete Roi: 09612-119911, daily 3pm–3am (not 24/7; a normal call charge may apply).',
+  bn: 'সরাসরি বিপদে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই: 09612-119911, প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)।',
+};
 
 const SECTIONS: {
   label: string;
@@ -98,7 +116,7 @@ export function buildSafetyPlanText(
     const label = sectionLabel(section, lang);
     return `${label}\n${'-'.repeat(label.length)}\n${plan[section.key].trim() || (bn ? '(নেই)' : '(none)')}`;
   }).join('\n\n');
-  return `${bn ? 'আমার নিরাপত্তা পরিকল্পনা' : 'My safety plan'}\n\n${body}`;
+  return `${bn ? 'আমার নিরাপত্তা পরিকল্পনা' : 'My safety plan'}\n\n${SAFETY_PLAN_CRISIS_LINE[lang]}\n\n${body}`;
 }
 
 export function escapeHtml(value: string): string {
@@ -131,6 +149,7 @@ h1 { font-size: 1.7rem; margin: 0 0 .3rem; }
 .date { color: #555; font-size: .85rem; margin: 0 0 2rem; }</style></head>
 <body><h1>${title}</h1>
 <p class="date">${bn ? 'ছাপা হয়েছে' : 'Printed on'} ${escapeHtml(dateStr)}${bn ? '।' : '.'}</p>
+<p style="margin:0 0 1.5rem;padding:.8rem 1rem;border:2px solid #111;font-size:1.05rem;line-height:1.6;">${escapeHtml(SAFETY_PLAN_CRISIS_LINE[lang])}</p>
 ${SECTIONS.map((sec) => section(sectionLabel(sec, lang), plan[sec.key])).join('')}
 </body></html>`;
 }
@@ -139,7 +158,8 @@ ${SECTIONS.map((sec) => section(sectionLabel(sec, lang), plan[sec.key])).join(''
  * the fallback textarea (holding the full plan) is always removed. */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
-    if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+    if (!navigator.clipboard?.writeText)
+      throw new Error('Clipboard API unavailable');
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
@@ -166,20 +186,69 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** Guest safety plan: device-local only, never uploaded. */
+/**
+ * Guest safety plan: device-local only, never uploaded. AES-GCM
+ * encrypted at rest (same pattern as emergency contacts) and
+ * registered in dataStores under the guest scope, so guest
+ * export/delete-all cover it. Pre-encryption plain-JSON plans are
+ * read once and re-saved encrypted in place.
+ */
 export const GUEST_SAFETY_PLAN_KEY = 'psw_guest_safety_plan';
-export function loadGuestSafetyPlan(): SafetyPlanFields {
-  try {
-    const raw = localStorage.getItem(GUEST_SAFETY_PLAN_KEY);
-    if (!raw) return { steps: '', contacts: '', emergency: '' };
-    const p = JSON.parse(raw) as Partial<SafetyPlanFields>;
-    return {
-      steps: typeof p.steps === 'string' ? p.steps : '',
-      contacts: typeof p.contacts === 'string' ? p.contacts : '',
-      emergency: typeof p.emergency === 'string' ? p.emergency : '',
-    };
-  } catch { return { steps: '', contacts: '', emergency: '' }; }
+
+const emptySafetyPlan = (): SafetyPlanFields => ({
+  steps: '',
+  contacts: '',
+  emergency: '',
+});
+
+export function parseSafetyPlanFields(value: unknown): SafetyPlanFields {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return emptySafetyPlan();
+  }
+  const p = value as Partial<SafetyPlanFields>;
+  return {
+    steps: typeof p.steps === 'string' ? p.steps : '',
+    contacts: typeof p.contacts === 'string' ? p.contacts : '',
+    emergency: typeof p.emergency === 'string' ? p.emergency : '',
+  };
 }
+
+const guestSafetyPlanStore = createEncryptedObjectStore<SafetyPlanFields>({
+  keyId: 'guest-safety-plan-aes-gcm',
+  storageKey: () => GUEST_SAFETY_PLAN_KEY,
+  storageKeyPrefix: GUEST_SAFETY_PLAN_KEY,
+  parse: parseSafetyPlanFields,
+  empty: emptySafetyPlan,
+  changedEvent: 'psw-guest-safety-plan-changed',
+});
+
+/** Sync read; empty while an encrypted plan is still decrypting
+ *  (see guestSafetyPlanPending + subscribeGuestSafetyPlan). */
+export function loadGuestSafetyPlan(): SafetyPlanFields {
+  return guestSafetyPlanStore.read(null).value;
+}
+
+export function guestSafetyPlanPending(): boolean {
+  return guestSafetyPlanStore.read(null).pending;
+}
+
+/** Async read that waits for decryption/migration (export/import). */
+export function loadGuestSafetyPlanAsync(): Promise<SafetyPlanFields> {
+  return guestSafetyPlanStore.readAsync(null);
+}
+
 export function saveGuestSafetyPlan(plan: SafetyPlanFields): void {
-  try { localStorage.setItem(GUEST_SAFETY_PLAN_KEY, JSON.stringify(plan)); } catch { /* storage unavailable */ }
+  guestSafetyPlanStore.write(plan, null);
+}
+
+export function flushGuestSafetyPlanWrites(): Promise<void> {
+  return guestSafetyPlanStore.flush(null);
+}
+
+export function clearGuestSafetyPlanCache(): void {
+  guestSafetyPlanStore.clearCache(null);
+}
+
+export function subscribeGuestSafetyPlan(onChange: () => void): () => void {
+  return guestSafetyPlanStore.subscribe(onChange);
 }

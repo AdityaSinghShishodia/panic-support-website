@@ -205,12 +205,19 @@ export function sanitizeRoutineItem(
       ? raw.note.trim().slice(0, MAX_NOTE_LENGTH)
       : '';
 
+  // Firestore rules require both stamps > 0; a <= 0 stamp (legacy /
+  // imported row) would be permanently rejected and wedge the sync
+  // queue, so repair it here instead of passing it through.
   const createdAt =
-    typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+    typeof raw.createdAt === 'number' &&
+    Number.isFinite(raw.createdAt) &&
+    raw.createdAt > 0
       ? raw.createdAt
       : now;
   const updatedAt =
-    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+    typeof raw.updatedAt === 'number' &&
+    Number.isFinite(raw.updatedAt) &&
+    raw.updatedAt > 0
       ? raw.updatedAt
       : createdAt;
 
@@ -280,7 +287,10 @@ interface CacheEntry {
 }
 
 const memoryCache = new Map<string, CacheEntry>();
-const hydrationInFlight = new Map<string, { raw: string; job: Promise<void> }>();
+const hydrationInFlight = new Map<
+  string,
+  { raw: string; job: Promise<void> }
+>();
 const persistChains = new Map<string, Promise<void>>();
 const generations = new Map<string, number>();
 
@@ -288,7 +298,9 @@ const cacheKeyOf = (scope: DataScope, kind: RoutineKind) =>
   `${scopeName(scope)}:${kind}`;
 const generationOf = (cacheKey: string) => generations.get(cacheKey) ?? 0;
 const storageKeyOf = (scope: DataScope, kind: RoutineKind) =>
-  kind === 'items' ? routineItemsStorageKey(scope) : routineLogStorageKey(scope);
+  kind === 'items'
+    ? routineItemsStorageKey(scope)
+    : routineLogStorageKey(scope);
 const sanitizeRows = (kind: RoutineKind, rows: unknown[]): RoutineRow[] =>
   kind === 'items'
     ? rows
@@ -490,7 +502,8 @@ function scheduleHydration(
   const cacheKey = cacheKeyOf(scope, kind);
   const existing = hydrationInFlight.get(cacheKey);
   if (existing && existing.raw === raw) return existing.job;
-  if (existing) return existing.job.then(() => scheduleHydration(scope, kind, raw));
+  if (existing)
+    return existing.job.then(() => scheduleHydration(scope, kind, raw));
   const generation = generationOf(cacheKey);
   const job = (async (): Promise<void> => {
     let rows: RoutineRow[] = [];
@@ -662,7 +675,11 @@ function writeRows(
   void schedulePersist(scope, kind, clean);
   dispatchChanged();
   if (scope && opts.sync !== false) {
-    const ops = diffSyncOps(kind, previous?.known ? previous.rows : null, clean);
+    const ops = diffSyncOps(
+      kind,
+      previous?.known ? previous.rows : null,
+      clean,
+    );
     if (ops.length) void queueRoutineOps(scope, ops);
   }
 }
@@ -871,10 +888,7 @@ async function writeOpToCloud(uid: string, op: PendingSyncOp): Promise<void> {
  */
 const queueChains = new Map<string, Promise<number>>();
 
-export function queueRoutineOps(
-  uid: string,
-  ops: SyncOp[],
-): Promise<number> {
+export function queueRoutineOps(uid: string, ops: SyncOp[]): Promise<number> {
   // Serialize: rapid writes (add → edit → delete) each enqueue
   // fire-and-forget; unserialized read-modify-write of the queue
   // would let an earlier replace overwrite a later delete.
@@ -889,8 +903,12 @@ async function queueRoutineOpsInner(
   uid: string,
   ops: SyncOp[],
 ): Promise<number> {
-  const { enqueuePendingSync, processPendingSync, readPendingSync, writePendingSync } =
-    await import('./checkinStorage');
+  const {
+    enqueuePendingSync,
+    processPendingSync,
+    readPendingSync,
+    writePendingSync,
+  } = await import('./checkinStorage');
   const state = await readPendingSync(uid);
   const tombstones = { ...(state.deletedRoutineIds ?? {}) };
   let tombstonesChanged = false;
@@ -902,7 +920,10 @@ async function queueRoutineOpsInner(
     } else {
       const updatedAt =
         typeof op.data?.updatedAt === 'number' ? op.data.updatedAt : 0;
-      if (tombstones[op.docId] !== undefined && updatedAt > tombstones[op.docId]) {
+      if (
+        tombstones[op.docId] !== undefined &&
+        updatedAt > tombstones[op.docId]
+      ) {
         delete tombstones[op.docId];
         tombstonesChanged = true;
       }
@@ -938,6 +959,8 @@ export interface RoutineSyncResult {
   ok: boolean;
   /** Ops still queued after the attempt. */
   remaining: number;
+  /** Ops parked after permanent cloud rejection (not retrying). */
+  quarantined: number;
 }
 
 function mergeItems(
@@ -963,7 +986,10 @@ function mergeLog(
 ): RoutineLogEntry[] {
   const byKey = new Map<string, RoutineLogEntry>();
   for (const entry of [...cloud, ...local]) {
-    if ((tombstones[entry.itemId] ?? 0) > 0) continue;
+    // Entries logged after the delete belong to a recreated item and
+    // stay; only pre-delete entries are dropped with the tombstone.
+    const tombstone = tombstones[entry.itemId] ?? 0;
+    if (tombstone > 0 && Date.parse(entry.at) <= tombstone) continue;
     const key = occurrenceKey(entry);
     const cur = byKey.get(key);
     if (!cur || entry.at >= cur.at) byKey.set(key, entry);
@@ -972,10 +998,32 @@ function mergeLog(
 }
 
 /**
+ * Second-device wipe guard: local rows last touched at/before a
+ * delete-all wipe (settings/dataTombstones.wipedAt) that are no
+ * longer in the cloud were deleted by that wipe — drop them instead
+ * of pushing them back. Rows still in the cloud (recreated /
+ * re-imported after the wipe) and rows touched after it are kept.
+ */
+export function dropPreWipeRoutineRows(
+  items: RoutineItem[],
+  log: RoutineLogEntry[],
+  cloudItemIds: ReadonlySet<string>,
+  cloudLogIds: ReadonlySet<string>,
+  wipedAt: number,
+): { items: RoutineItem[]; log: RoutineLogEntry[] } {
+  if (!wipedAt || wipedAt <= 0) return { items, log };
+  return {
+    items: items.filter((i) => cloudItemIds.has(i.id) || i.updatedAt > wipedAt),
+    log: log.filter((e) => cloudLogIds.has(e.id) || Date.parse(e.at) > wipedAt),
+  };
+}
+
+/**
  * Full signed-in sync: flush queued writes, pull the account's
  * routineItems/routineLog, merge by id (newer wins, delete
- * tombstones win over stale copies), adopt guest-scope rows once
- * (guest → sign-in, no duplicates/loss), push anything the cloud is
+ * tombstones win over stale copies), push anything the cloud is
+ * Guest-scope rows are NEVER adopted into an account (shared-device
+ * privacy); guest export/restore is the explicit transfer path.
  * missing, and save the merged result to the encrypted local cache.
  * Any failure (offline, permission-denied because new rules are not
  * published yet) leaves local data fully usable and ops queued.
@@ -984,11 +1032,9 @@ export function syncRoutineWithCloud(uid: string): Promise<RoutineSyncResult> {
   const existing = syncInFlight.get(uid);
   if (existing) return existing;
   const job = (async (): Promise<RoutineSyncResult> => {
-    const [localItems, localLog, guestItems, guestLog] = await Promise.all([
+    const [localItems, localLog] = await Promise.all([
       readRoutineItemsAsync(uid),
       readRoutineLogAsync(uid),
-      readRoutineItemsAsync(null),
-      readRoutineLogAsync(null),
     ]);
     const { readPendingSync, writePendingSync } =
       await import('./checkinStorage');
@@ -996,27 +1042,49 @@ export function syncRoutineWithCloud(uid: string): Promise<RoutineSyncResult> {
     const tombstones: Record<string, number> = {
       ...(pending.deletedRoutineIds ?? {}),
     };
-    // Guest rows merge into the account by id; account copy wins ties.
-    const withGuestItems = mergeItems(localItems, guestItems, {});
-    const withGuestLog = mergeLog(localLog, guestLog, {});
-    const guestMerged = guestItems.length > 0 || guestLog.length > 0;
 
     let cloudItems: RoutineItem[] | null = null;
     let cloudLog: RoutineLogEntry[] | null = null;
+    let wipedAt = 0;
     try {
-      await flushRoutineSync(uid);
       const db = await import('./db');
-      const [rawItems, rawLog, remoteTombstones] = await Promise.all([
-        db.listUserDocs(uid, ROUTINE_ITEMS_COLLECTION),
-        db.listUserDocs(uid, ROUTINE_LOG_COLLECTION),
-        db.getUserDoc<{ ids?: Record<string, number> }>(
+      // Generation first: queued pre-wipe ops must be pruned by the
+      // flush below, not pushed back into the wiped account.
+      try {
+        const pre = await db.getUserDoc<{ wipedAt?: number }>(
           uid,
           'settings',
-          DELETED_ROUTINE_DOC,
-        ),
-      ]);
+          'dataTombstones',
+        );
+        if (typeof pre?.wipedAt === 'number' && pre.wipedAt > 0) {
+          wipedAt = pre.wipedAt;
+          const { rememberWipedAt } = await import('./checkinStorage');
+          rememberWipedAt(uid, wipedAt);
+        }
+      } catch {
+        /* flush + row guard below still apply */
+      }
+      await flushRoutineSync(uid);
+      const [rawItems, rawLog, remoteTombstones, dataTombstones] =
+        await Promise.all([
+          db.listUserDocs(uid, ROUTINE_ITEMS_COLLECTION),
+          db.listUserDocs(uid, ROUTINE_LOG_COLLECTION),
+          db.getUserDoc<{ ids?: Record<string, number> }>(
+            uid,
+            'settings',
+            DELETED_ROUTINE_DOC,
+          ),
+          db.getUserDoc<{ wipedAt?: number }>(
+            uid,
+            'settings',
+            'dataTombstones',
+          ),
+        ]);
       cloudItems = sanitizeRows('items', rawItems) as RoutineItem[];
       cloudLog = sanitizeRows('log', rawLog) as RoutineLogEntry[];
+      if (typeof dataTombstones?.wipedAt === 'number') {
+        wipedAt = dataTombstones.wipedAt;
+      }
       for (const [id, at] of Object.entries(remoteTombstones?.ids ?? {})) {
         if (typeof at === 'number') {
           tombstones[id] = Math.max(tombstones[id] ?? 0, at);
@@ -1026,29 +1094,40 @@ export function syncRoutineWithCloud(uid: string): Promise<RoutineSyncResult> {
       /* offline / rules unpublished: local + queue carry on */
     }
 
-    const mergedItems = mergeItems(
-      withGuestItems,
-      cloudItems ?? [],
-      tombstones,
-    );
-    const mergedLog = mergeLog(withGuestLog, cloudLog ?? [], tombstones);
+    // Race guard: re-read local rows + tombstones after the pull.
+    // Anything added/taken/deleted while sync was awaiting must win
+    // over the snapshot taken at sync start, not be overwritten by
+    // the stale merge (a just-added medicine vanished for the
+    // session; a just-deleted one reappeared and could remind).
+    const [freshItems, freshLog, pendingNow] = await Promise.all([
+      readRoutineItemsAsync(uid),
+      readRoutineLogAsync(uid),
+      readPendingSync(uid),
+    ]);
+    for (const [id, at] of Object.entries(pendingNow.deletedRoutineIds ?? {})) {
+      tombstones[id] = Math.max(tombstones[id] ?? 0, at);
+    }
+    const snapshotItems = mergeItems(localItems, freshItems, {});
+    const snapshotLog = mergeLog(localLog, freshLog, {});
+    // Wipe guard only when the pull succeeded: offline, "not in
+    // cloud" proves nothing and local rows must carry on.
+    const guarded =
+      cloudItems !== null && cloudLog !== null
+        ? dropPreWipeRoutineRows(
+            snapshotItems,
+            snapshotLog,
+            new Set(cloudItems.map((i) => i.id)),
+            new Set(cloudLog.map((e) => e.id)),
+            wipedAt,
+          )
+        : { items: snapshotItems, log: snapshotLog };
+    const mergedItems = mergeItems(guarded.items, cloudItems ?? [], tombstones);
+    const mergedLog = mergeLog(guarded.log, cloudLog ?? [], tombstones);
     // Recreated-after-delete items clear their tombstone.
     for (const item of mergedItems) delete tombstones[item.id];
 
     writeRoutineItems(mergedItems, uid, { sync: false });
     writeRoutineLog(mergedLog, uid, { sync: false });
-    if (guestMerged) {
-      // Moved into the account; clear the guest copies so a later
-      // sign-in cannot resurrect rows deleted from the account.
-      clearRoutineCache(null);
-      try {
-        localStorage.removeItem(routineItemsStorageKey(null));
-        localStorage.removeItem(routineLogStorageKey(null));
-      } catch {
-        /* storage unavailable */
-      }
-      dispatchChanged();
-    }
 
     const ops: SyncOp[] = [];
     const cloudItemById = new Map((cloudItems ?? []).map((i) => [i.id, i]));
@@ -1109,7 +1188,8 @@ export function syncRoutineWithCloud(uid: string): Promise<RoutineSyncResult> {
       data: { ids: tombstones, updatedAt: Date.now() },
     });
     const remaining = await queueRoutineOps(uid, ops);
-    return { ok: cloudItems !== null, remaining };
+    const quarantined = (await readPendingSync(uid)).deadLetter?.length ?? 0;
+    return { ok: cloudItems !== null, remaining, quarantined };
   })();
   syncInFlight.set(uid, job);
   void job.finally(() => {

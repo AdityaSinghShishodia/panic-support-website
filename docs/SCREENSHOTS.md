@@ -19,6 +19,6 @@ Then:
 
 1. Save compressed images under `docs/screenshots/` (WebP or PNG,
    each ideally under 300 KB; do not commit full-resolution captures).
-2. Add a `## Screenshots` section to `README.md` under "Live demo"
+2. Add a `## Screenshots` section to `README.md` under the live-app link at the top
    with alt text describing each screen.
 3. Re-capture after major UI changes; note the capture date here.

@@ -58,6 +58,19 @@ describe('TabBar mobile More menu', () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
+  it('keeps Tab focus inside the open More sheet', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: /More/ }));
+    const items = screen.getAllByRole('button', { name: 'Daily check-in' });
+    const sheetFirst = items[0];
+    const sheetLast = screen.getAllByRole('button', { name: 'Settings' })[0];
+    sheetLast.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(sheetFirst).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(sheetLast).toHaveFocus();
+  });
+
   it('Escape closes the menu and returns focus to More', () => {
     render(<Harness />);
     const more = screen.getByRole('button', { name: /More/ });

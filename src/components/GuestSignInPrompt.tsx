@@ -31,8 +31,8 @@ export default function GuestSignInPrompt({
       <Card className="mx-auto max-w-xl border-glow-400/25 bg-glow-500/10 text-center lg:max-w-2xl">
         <p className="text-sm leading-relaxed text-mist-100">
           {tr(
-            'What you saved as a guest stays on this device if you sign in.',
-            'সাইন ইন করলেও অতিথি হিসেবে এই ডিভাইসে সংরক্ষণ করা তথ্য এখানেই থাকবে।',
+            'What you saved as a guest stays on this device if you sign in. It is not moved into the account you sign in to.',
+            'সাইন ইন করলেও অতিথি হিসেবে এই ডিভাইসে সংরক্ষণ করা তথ্য এখানেই থাকবে। যে অ্যাকাউন্টে সাইন ইন করবেন, সেখানে তা চলে যাবে না।',
           )}
         </p>
         <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">

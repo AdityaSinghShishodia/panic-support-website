@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useId, useRef, type ComponentType } from 'react';
 import type { MoreView, TabId } from '../types';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
+import { EmergencyQuickActions } from './EmergencyQuickActions';
 import {
   IconBook,
   IconCalendarCheck,
@@ -78,6 +79,9 @@ export default function TabBar({
   onNavToggle,
   onPanic,
   onEmergency,
+  emergencyUid = null,
+  emergencySenderName,
+  emergencySenderEmail,
   guest = false,
 }: {
   tab: TabId;
@@ -90,6 +94,9 @@ export default function TabBar({
   onNavToggle: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  emergencyUid?: string | null;
+  emergencySenderName?: string;
+  emergencySenderEmail?: string;
   /** Guest mode: account-only entries say so in their accessible name. */
   guest?: boolean;
 }) {
@@ -102,6 +109,7 @@ export default function TabBar({
       ('view' in entry && entry.view === 'episodes'));
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const moreItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const morePanelRef = useRef<HTMLElement>(null);
 
   const dismissMore = useCallback(() => {
     onMoreOpen(false);
@@ -124,6 +132,34 @@ export default function TabBar({
     },
     [onMoreSelect],
   );
+
+  // The More sheet covers the page with a backdrop, so keep Tab inside
+  // it while it is open (Escape / backdrop tap / selecting closes it and
+  // returns focus to the trigger).
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onTab = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented) return;
+      const panel = morePanelRef.current;
+      if (!panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !panel.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !panel.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onTab, true);
+    return () => document.removeEventListener('keydown', onTab, true);
+  }, [moreOpen]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -174,6 +210,7 @@ export default function TabBar({
           onClick={dismissMore}
         >
           <nav
+            ref={morePanelRef}
             id={morePanelId}
             aria-label={tr('More navigation', 'আরও নেভিগেশন')}
             className="absolute bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 right-3 card-surface rounded-3xl p-2"
@@ -205,22 +242,15 @@ export default function TabBar({
               );
             })}
             {onEmergency && (
-              <button
-                type="button"
-                onClick={() => {
-                  onMoreOpen(false);
-                  onEmergency();
-                }}
-                className="mt-1 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-left text-mist-50 hover:bg-rosesoft-300/20"
-              >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/15 text-rosesoft-300">
-                  <IconHeart className="h-[18px] w-[18px]" />
-                </span>
-                <span>
-                  <span className="block font-medium text-rosesoft-300">{t('nav.reachRelative')}</span>
-                  <span className="mt-0.5 block text-xs text-mist-500">{t('nav.reachHint')}</span>
-                </span>
-              </button>
+              <div className="mt-1">
+                <EmergencyQuickActions
+                  uid={emergencyUid}
+                  senderName={emergencySenderName}
+                  senderEmail={emergencySenderEmail}
+                  onMoreOptions={() => { onMoreOpen(false); onEmergency(); }}
+                  onAddContact={() => selectMore('settings')}
+                />
+              </div>
             )}
           </nav>
         </div>
@@ -266,19 +296,25 @@ export default function TabBar({
                 {navExpanded ? <span>{t('nav.calmSpace')}</span> : <span className="sr-only">{t('nav.calmSpace')}</span>}
               </button>
             )}
-            {onEmergency && (
+            {onEmergency && (navExpanded ? (
+              <EmergencyQuickActions
+                uid={emergencyUid}
+                senderName={emergencySenderName}
+                senderEmail={emergencySenderEmail}
+                onMoreOptions={onEmergency}
+                onAddContact={() => onMoreSelect('settings')}
+              />
+            ) : (
               <button
                 type="button"
                 onClick={onEmergency}
-                title={t('nav.reachSomeone')}
-                className={`flex min-h-11 w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/35 bg-rosesoft-300/15 px-3 text-left text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25 ${
-                  navExpanded ? '' : 'justify-center px-0'
-                }`}
+                title={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা ৯৯৯')}
+                aria-label={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা ৯৯৯')}
+                className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/25 px-0 text-rosesoft-300 hover:bg-rosesoft-300/35"
               >
-                <IconHeart className="h-4 w-4 shrink-0" />
-                {navExpanded ? <span>{t('nav.reachSomeone')}</span> : <span className="sr-only">{t('nav.reachSomeone')}</span>}
+                <IconHeart className="h-5 w-5 shrink-0" />
               </button>
-            )}
+            ))}
           </div>
         )}
       </aside>

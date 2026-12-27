@@ -551,6 +551,28 @@ export function EmergencyNotification({
           </button>
         </div>
 
+        {/* Crisis numbers first: a user with no trusted contacts saved
+            must still find 999 without leaving this modal. */}
+        <div className="mb-4 flex flex-wrap gap-2">
+          <a
+            href="tel:999"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+          >
+            <IconHeart className="h-4 w-4" />
+            {tr('Call 999 first (emergency)', 'প্রথমে 999-এ কল করুন (জরুরি)')}
+          </a>
+          <a
+            href="tel:09612119911"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+          >
+            <IconHeart className="h-4 w-4" />
+            {tr(
+              'Kaan Pete Roi 09612-119911 (daily 3pm–3am, not 24/7)',
+              'কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা, ২৪ ঘণ্টা নয়)',
+            )}
+          </a>
+        </div>
+
         {/* 1. Message first, so nothing is sent before it is seen. */}
         <Card className="mb-4 !p-4">
           <h3 className="mb-3 font-medium text-mist-100">

@@ -38,6 +38,7 @@ import {
   processPendingSync,
   readLocalCheckIns,
   readPendingSync,
+  rememberWipedAt,
   recordDeletedCheckinDate,
   writeLocalCheckIns,
   type PendingSyncOp,
@@ -47,6 +48,7 @@ import {
   canonicalMoodByDate,
   canonicalSleepByDate,
   derivedDaySummary,
+  dropPreWipeCheckins,
   linkedEpisodeForDate,
   localTimezone,
   mergeCheckinDraft,
@@ -197,6 +199,9 @@ function DailyCheckInScope() {
     Record<string, number>
   >({});
   const [deletedLoaded, setDeletedLoaded] = useState(false);
+  // Delete-all generation guard: a wipe on another device must not be
+  // undone by this device's stale local check-ins (see canonicalData).
+  const [wipedAt, setWipedAt] = useState(0);
   // Bumped on save/delete so a slow initial load cannot overwrite newer
   // entries (or the saved message) when it finally resolves.
   const localVersion = useRef(0);
@@ -233,6 +238,15 @@ function DailyCheckInScope() {
           if (remoteEpisodes?.ids && !cancelled) {
             setDeletedEpisodeIds(remoteEpisodes.ids);
           }
+          const tombstones = await getUserDoc<{ wipedAt?: number }>(
+            uid,
+            'settings',
+            'dataTombstones',
+          );
+          if (typeof tombstones?.wipedAt === 'number' && !cancelled) {
+            setWipedAt(tombstones.wipedAt);
+            rememberWipedAt(uid, tombstones.wipedAt);
+          }
         } catch {
           /* local tombstones still apply */
         }
@@ -262,7 +276,11 @@ function DailyCheckInScope() {
 
   const checkins = useMemo(() => {
     const byDate = new Map<string, CheckIn>();
-    localItems.forEach((c) => byDate.set(c.date, c));
+    dropPreWipeCheckins(
+      localItems,
+      new Set(cloudItems.map((c) => c.date)),
+      wipedAt,
+    ).forEach((c) => byDate.set(c.date, c));
     cloudItems.forEach((c) => {
       const cur = byDate.get(c.date);
       if (!cur || (c.updatedAt ?? 0) >= (cur.updatedAt ?? 0))
@@ -273,7 +291,7 @@ function DailyCheckInScope() {
     return [...byDate.values()]
       .filter((c) => (deletedDates[c.date] ?? 0) <= (c.updatedAt ?? 0))
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [localItems, cloudItems, deletedDates]);
+  }, [localItems, cloudItems, deletedDates, wipedAt]);
 
   const sleepByDate = useMemo(
     () => canonicalSleepByDate(sleepLogs),
@@ -301,7 +319,6 @@ function DailyCheckInScope() {
         drama: loadReflections(undefined, uid),
         learningProgress: loadLearningProgress(),
         emergencyContacts: readEmergencyContactsState(),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
       }),
     [
       thoughtRecords,
@@ -446,7 +463,10 @@ function DailyCheckInScope() {
       const db = await import('../lib/db');
       if (op.kind === 'delete')
         await db.deleteItem(uid, op.collection, op.docId);
-      else if (op.kind === 'replace' && typeof db.replaceUserDoc === 'function') {
+      else if (
+        op.kind === 'replace' &&
+        typeof db.replaceUserDoc === 'function'
+      ) {
         await db.replaceUserDoc(uid, op.collection, op.docId, op.data ?? {});
       } else await db.setUserDoc(uid, op.collection, op.docId, op.data ?? {});
     });
@@ -455,6 +475,19 @@ function DailyCheckInScope() {
       retryTimer.current = window.setTimeout(() => {
         void runSync();
       }, 15000);
+    }
+    // Permanently rejected queued writes are moved aside (dead
+    // letter) so they cannot block sync forever — say so honestly
+    // instead of implying everything synced.
+    const dead = (await readPendingSync(uid)).deadLetter?.length ?? 0;
+    if (dead > 0) {
+      setSavedMsg(
+        L(
+          lang,
+          `${dead} queued change${dead === 1 ? '' : 's'} could not sync and ${dead === 1 ? 'was' : 'were'} set aside so other changes can sync. Your entries on this device are unchanged.`,
+          `${dead}টি অপেক্ষমাণ পরিবর্তন সিঙ্ক করা যায়নি, তাই বাকিগুলো সিঙ্ক হতে সেগুলো আলাদা রাখা হয়েছে। এই ডিভাইসের এন্ট্রি অপরিবর্তিত আছে।`,
+        ),
+      );
     }
     return remaining;
   };
@@ -569,7 +602,53 @@ function DailyCheckInScope() {
     return true;
   }
 
+  /** Episode ops for a plan, including hidden-duplicate cleanup. */
+  function episodeOps(action: ReturnType<typeof planEpisodeSync>): SyncOp[] {
+    const ops: SyncOp[] = [];
+    if (action.kind === 'upsert' || action.kind === 'unlink') {
+      ops.push({
+        collection: 'episodes',
+        docId: action.id,
+        kind: action.kind === 'upsert' ? 'upsert' : 'replace',
+        data: action.episode as unknown as Record<string, unknown>,
+      });
+    } else if (action.kind === 'delete') {
+      ops.push({ collection: 'episodes', docId: action.id, kind: 'delete' });
+    }
+    if (action.kind === 'delete' || action.kind === 'unlink') {
+      for (const id of action.alsoDelete ?? []) {
+        ops.push({ collection: 'episodes', docId: id, kind: 'delete' });
+      }
+      for (const extra of action.alsoUnlink ?? []) {
+        ops.push({
+          collection: 'episodes',
+          docId: extra.id,
+          kind: 'replace',
+          data: extra.episode as unknown as Record<string, unknown>,
+        });
+      }
+    }
+    return ops;
+  }
+
+  // Saving/deleting before the canonical collections load plans
+  // episode/sleep/mood sync against an empty snapshot: a fast save
+  // creates checkin_{date} beside an existing manual episode, a fast
+  // delete orphans linked docs. Ask for a moment instead.
+  const canonicalLoading =
+    uid !== null && (episodesLoading || sleepLoading || moodLoading);
+
   async function save() {
+    if (canonicalLoading) {
+      setSavedMsg(
+        L(
+          lang,
+          'Still loading your saved days — please try saving again in a moment.',
+          'আপনার সংরক্ষিত দিনগুলো এখনো লোড হচ্ছে — একটু পরে আবার সংরক্ষণ করুন।',
+        ),
+      );
+      return;
+    }
     const now = Date.now();
     const wasSleepTouched = sleepTouched.current;
     const followUps = { ...draft.followUps };
@@ -634,39 +713,26 @@ function DailyCheckInScope() {
       ];
       // Canonical episode: create/update/link, or remove/unlink when
       // panic was taken out of the check-in.
-      const episodeAction = planEpisodeSync(entry, trackerEpisodes, now);
-      if (episodeAction.kind === 'upsert') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'upsert',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      } else if (episodeAction.kind === 'delete') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'delete',
-        });
-      } else if (episodeAction.kind === 'unlink') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'replace',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      }
+      ops.push(...episodeOps(planEpisodeSync(entry, trackerEpisodes, now)));
       // Canonical sleep: sync when edited, or when a saved check-in
       // and the sleep log disagree. An untouched blank-draft default
       // (7h) is never fabricated into a sleep log.
       const canonicalSleep = sleepByDate.get(entry.date);
-      if (
+      // Same untouched-default guard as migration: re-saving an
+      // existing check-in whose sleep was never recorded (7h, no
+      // quality) must not fabricate a sleep log either.
+      const sleepRecorded =
         wasSleepTouched ||
-        (existing &&
-          (!canonicalSleep ||
-            canonicalSleep.hours !== entry.sleepHours ||
-            (entry.sleepQuality &&
-              canonicalSleep.quality !== entry.sleepQuality)))
+        entry.sleepHours !== 7 ||
+        Boolean(entry.sleepQuality);
+      if (
+        sleepRecorded &&
+        (wasSleepTouched ||
+          (existing &&
+            (!canonicalSleep ||
+              canonicalSleep.hours !== entry.sleepHours ||
+              (entry.sleepQuality &&
+                canonicalSleep.quality !== entry.sleepQuality))))
       ) {
         ops.push({
           collection: 'sleepLogs',
@@ -740,6 +806,16 @@ function DailyCheckInScope() {
   }
 
   async function deleteEntry() {
+    if (canonicalLoading) {
+      setSavedMsg(
+        L(
+          lang,
+          'Still loading your saved days — please try deleting again in a moment.',
+          'আপনার সংরক্ষিত দিনগুলো এখনো লোড হচ্ছে — একটু পরে আবার মুছুন।',
+        ),
+      );
+      return;
+    }
     const now = Date.now();
     const base = localLoaded ? localItems : await readLocalCheckIns(uid);
     const nextLocal = base.filter((c) => c.date !== date);
@@ -771,34 +847,22 @@ function DailyCheckInScope() {
       // sleep-card / dashboard records for the day are separate
       // records and stay.
       const ghost: CheckIn = { ...blankCheckIn(date), panic: emptyPanic() };
-      const episodeAction = planEpisodeSync(ghost, trackerEpisodes, now);
-      if (episodeAction.kind === 'delete') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'delete',
-        });
-      } else if (episodeAction.kind === 'unlink') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'replace',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      }
-      const canonicalSleep = sleepByDate.get(date);
-      if (canonicalSleep?.id === sleepLogId(date)) {
+      ops.push(...episodeOps(planEpisodeSync(ghost, trackerEpisodes, now)));
+      // Delete the check-in-derived sleep/mood docs even when a newer
+      // manual doc is the canonical pick — otherwise the hidden
+      // deterministic copy resurfaces as the day's record. Manual
+      // records for the day are separate and stay.
+      if (sleepLogs.some((l) => l.id === sleepLogId(date))) {
         ops.push({
           collection: 'sleepLogs',
-          docId: canonicalSleep.id,
+          docId: sleepLogId(date),
           kind: 'delete',
         });
       }
-      const canonicalMood = moodByDate.get(date);
-      if (canonicalMood?.id === moodLogId(date)) {
+      if (moodLogs.some((l) => l.id === moodLogId(date))) {
         ops.push({
           collection: 'moodLogs',
-          docId: canonicalMood.id,
+          docId: moodLogId(date),
           kind: 'delete',
         });
       }
@@ -981,7 +1045,8 @@ function DailyCheckInScope() {
               {EXAMPLE_DAY.label[lang]}: {L(lang, 'sleep', 'ঘুম')}{' '}
               {L(lang, `${EXAMPLE_DAY.sleep}h`, `${EXAMPLE_DAY.sleep}ঘ`)} ·{' '}
               {TIME_CATEGORIES.map((c) =>
-                L(lang, 
+                L(
+                  lang,
                   `${c.name.en} ${EXAMPLE_DAY.time[c.id]}h`,
                   `${c.name.bn} ${EXAMPLE_DAY.time[c.id]}ঘ`,
                 ),
@@ -1321,7 +1386,11 @@ function DailyCheckInScope() {
                       <span className="ml-auto flex items-center gap-2">
                         <button
                           type="button"
-                          aria-label={L(lang, `less ${c.name.en}`, `${c.name.bn} কমান`)}
+                          aria-label={L(
+                            lang,
+                            `less ${c.name.en}`,
+                            `${c.name.bn} কমান`,
+                          )}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({
@@ -1337,11 +1406,19 @@ function DailyCheckInScope() {
                           −
                         </button>
                         <span className="w-12 text-center font-bold text-glow-300">
-                          {L(lang, `${draft.time[c.id]}h`, `${draft.time[c.id]}ঘ`)}
+                          {L(
+                            lang,
+                            `${draft.time[c.id]}h`,
+                            `${draft.time[c.id]}ঘ`,
+                          )}
                         </span>
                         <button
                           type="button"
-                          aria-label={L(lang, `more ${c.name.en}`, `${c.name.bn} বাড়ান`)}
+                          aria-label={L(
+                            lang,
+                            `more ${c.name.en}`,
+                            `${c.name.bn} বাড়ান`,
+                          )}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({

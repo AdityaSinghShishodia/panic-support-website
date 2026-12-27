@@ -12,9 +12,12 @@
  */
 
 import { isCrisisMessage } from './crisisDetection';
+import type { FaithChoice } from './faithChoice';
 import {
   ACKS,
   CRISIS_REPLY,
+  FAITH_SCRIPTS,
+  LEGACY_FAITH_WORDINGS,
   SCRIPTS,
   type GuideLang,
   type ScriptId,
@@ -52,6 +55,12 @@ export interface GuideOptions {
   now?: number;
   /** Answer the last user message in `history` again, in other words. */
   regenerate?: boolean;
+  /**
+   * The user's self-selected faith/reflection path (#350), read by
+   * the caller from this device. Null/absent = not chosen, so faith
+   * replies stay neutral and never redirect to one tradition.
+   */
+  faithChoice?: FaithChoice | null;
 }
 
 /** After a break this long, the guide starts fresh. */
@@ -129,6 +138,19 @@ for (const id of Object.keys(SCRIPTS) as ScriptId[]) {
     }
   });
 }
+// Path-specific faith replies (#350) and the pre-#350 wordings still
+// sitting in older chats both count as the faith pointer, so neither
+// interrupts an exercise under way.
+for (const [choice, copies] of Object.entries(FAITH_SCRIPTS)) {
+  copies.forEach((copy, i) => {
+    for (const body of Object.values(copy)) {
+      WORDINGS.set(body, { id: 'faith', key: `faith-${choice}#${i}` });
+    }
+  });
+}
+LEGACY_FAITH_WORDINGS.forEach((body, i) => {
+  WORDINGS.set(body, { id: 'faith', key: `faith-legacy#${i}` });
+});
 
 function recognise(content: string) {
   const text = content.trim();
@@ -337,7 +359,16 @@ function chooseTurn(state: GuideState, text: string): Turn {
 }
 
 /** The wording used longest ago, so the same words do not come twice in a row. */
-function wording(state: GuideState, id: ScriptId) {
+function wording(
+  state: GuideState,
+  id: ScriptId,
+  faithChoice: FaithChoice | null,
+) {
+  // Faith replies follow the self-selected path; with no choice they
+  // stay neutral (SCRIPTS.faith) and push no tradition (#350).
+  if (id === 'faith' && faithChoice !== null) {
+    return FAITH_SCRIPTS[faithChoice][0];
+  }
   const lastUse = SCRIPTS[id].map((_, i) => state.used.get(`${id}#${i}`) ?? -1);
   return SCRIPTS[id][lastUse.indexOf(Math.min(...lastUse))];
 }
@@ -349,6 +380,7 @@ export function generateLocalCbtReply(
     language = 'en',
     now = Date.now(),
     regenerate = false,
+    faithChoice = null,
   }: GuideOptions = {},
 ): string {
   let before = history;
@@ -373,6 +405,6 @@ export function generateLocalCbtReply(
     if (said) state.used.set(said.key, messages.length + i);
   });
   const { id, ack } = chooseTurn(state, userText);
-  const body = wording(state, id)[lang];
+  const body = wording(state, id, faithChoice)[lang];
   return ack ? `${ack[lang]}\n\n${body}` : body;
 }

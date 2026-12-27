@@ -426,8 +426,13 @@ export default function ArticleReader({
         {doc.title}
       </h1>
       {doc.subtitle && (
-        <p className="mb-4 text-[15px] leading-relaxed text-mist-400">
-          {doc.subtitle}
+        <p
+          lang={readerLang === 'bn' && doc.subtitleBn ? 'bn' : undefined}
+          className={`mb-4 text-[15px] leading-relaxed text-mist-400 ${
+            readerLang === 'bn' && doc.subtitleBn ? 'font-bengali' : ''
+          }`}
+        >
+          {readerLang === 'bn' && doc.subtitleBn ? doc.subtitleBn : doc.subtitle}
         </p>
       )}
       <p className="mb-6 max-w-[68ch] text-sm leading-relaxed text-mist-500">

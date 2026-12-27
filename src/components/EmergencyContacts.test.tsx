@@ -36,6 +36,10 @@ describe('EmergencyContacts', () => {
       screen.getByText(/Daily 3pm–3am \(not 24 hours\)/),
     ).toBeInTheDocument();
 
+    // Source + last-verified date are rendered per listing (F09/F33).
+    expect(screen.getAllByText(/Last verified 2026-12-26/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: /thedailystar\.net/ })).toBeInTheDocument();
+
     expect(screen.getByText(/No personal contacts yet/)).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Safety rules' }),
@@ -75,21 +79,33 @@ describe('EmergencyContacts', () => {
     expect(readEmergencyContactsState(null).contacts).toHaveLength(0);
   });
 
-  it('shows validation errors instead of saving bad input', () => {
+  it('shows validation errors on their field instead of saving bad input', () => {
     render(<EmergencyContacts />);
     fireEvent.click(screen.getByRole('button', { name: 'Add contact' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name first.');
-
-    fireEvent.change(screen.getByLabelText('Name'), {
-      target: { value: 'Neighbour' },
-    });
-    fireEvent.change(screen.getByLabelText(/Phone number/), {
-      target: { value: 'not-a-number' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Add contact' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      /does not look dialable/,
+    // Error is tied to the name field and focus moves to it.
+    const name = screen.getByLabelText('Name');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAttribute('aria-required', 'true');
+    expect(name).toHaveFocus();
+    const nameErrorId = name.getAttribute('aria-describedby');
+    expect(nameErrorId).toBeTruthy();
+    expect(document.getElementById(nameErrorId!)).toHaveTextContent(
+      'Enter a name first.',
     );
+
+    fireEvent.change(name, { target: { value: 'Neighbour' } });
+    const phone = screen.getByLabelText(/Phone number/);
+    fireEvent.change(phone, { target: { value: 'not-a-number' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add contact' }));
+    expect(phone).toHaveAttribute('aria-invalid', 'true');
+    expect(phone).toHaveFocus();
+    // Phone keeps its hint and gains the error in aria-describedby.
+    const describedBy = (phone.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+    expect(describedBy).toMatch(/Digits, spaces and dashes/);
+    expect(describedBy).toMatch(/does not look dialable/);
     expect(readEmergencyContactsState(null).contacts).toHaveLength(0);
   });
 

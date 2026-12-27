@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOOK_RECS,
+  GLOSSARY,
   LEARNING_RESOURCES,
   articleToReaderDocument,
   bookToReaderDocument,
@@ -22,6 +23,44 @@ describe('curated learning resources', () => {
         expect(r.summary).not.toContain(p);
       }
     }
+  });
+
+  it('every resource has Bangla tagline, key takeaways and reflection', () => {
+    for (const r of LEARNING_RESOURCES) {
+      expect(r.taglineBn, r.id).toMatch(/[\u0980-\u09FF]/);
+      expect(r.keyPointsBn.length, r.id).toBe(r.keyPoints.length);
+      for (const p of r.keyPointsBn) {
+        expect(p, r.id).toMatch(/[\u0980-\u09FF]/);
+        expect(r.keyPoints).not.toContain(p);
+      }
+      expect(r.reflectionPromptBn, r.id).toMatch(/[\u0980-\u09FF]/);
+      const doc = resourceToReaderDocument(r);
+      // No reader section falls back to English in Bangla mode.
+      for (const section of doc.sections) {
+        expect(section.paragraphsBn.length, `${r.id}:${section.id}`).toBe(
+          section.paragraphsEn.length,
+        );
+      }
+      expect(readerPlainText(doc, 'bn')).toContain(r.keyPointsBn[0]);
+      expect(readerPlainText(doc, 'bn')).toContain(r.reflectionPromptBn);
+    }
+    for (const b of BOOK_RECS) {
+      expect(b.whyBn, b.id).toMatch(/[\u0980-\u09FF]/);
+      const doc = bookToReaderDocument(b);
+      expect(doc.sections[0].paragraphsBn).toEqual([b.whyBn]);
+    }
+    for (const g of GLOSSARY) {
+      expect(g.termBn, g.term).toMatch(/[\u0980-\u09FF]/);
+      expect(g.meaningBn, g.term).toMatch(/[\u0980-\u09FF]/);
+    }
+  });
+
+  it('the panic key takeaway carries the medical caveat in EN and BN', () => {
+    const r = LEARNING_RESOURCES[0];
+    expect(r.keyPoints[0]).toMatch(/call 999 first/);
+    expect(r.keyPoints[0]).not.toMatch(/not dangerous/);
+    expect(r.keyPointsBn[0]).toContain('999');
+    expect(r.keyPointsBn[0]).toMatch(/জরুরি চিকিৎসা/);
   });
 
   it('every resource links to an https official source', () => {
@@ -140,6 +179,14 @@ describe('MCQ rounds', () => {
       q.options.forEach((option, i) => {
         if (i !== q.correctIndex) expect(r.keyPoints).not.toContain(option);
       });
+    }
+  });
+
+  it('Bangla rounds use the curated Bangla key takeaways', () => {
+    const r = LEARNING_RESOURCES[0];
+    const doc = resourceToReaderDocument(r);
+    for (const q of generateMcqRound(doc, { lang: 'bn', round: 1 })) {
+      expect(r.keyPointsBn).toContain(q.options[q.correctIndex]);
     }
   });
 

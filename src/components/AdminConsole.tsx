@@ -14,6 +14,8 @@ import {
   canDeleteUserSummary,
   canEditSiteContent,
   canManageModerators,
+  canViewUserDirectory,
+  isModeratorGrantActive,
   computeAdminOverview,
   isAuthorizedAdmin,
   isRulesPermissionError,
@@ -55,22 +57,8 @@ import {
 import { IconCheck, IconSearch } from './icons';
 
 type AdminTab = 'overview' | 'users' | 'content' | 'moderators';
-type UserSort = 'recent' | 'name' | 'activity';
+type UserSort = 'recent' | 'name';
 type ContentStatusFilter = 'all' | 'published' | 'draft';
-
-function totalActivity(entry: AdminUserDirectoryEntry): number {
-  const s = entry.stats;
-  if (!s) return 0;
-  return (
-    (s.episodes ?? 0) +
-    (s.thoughtRecords ?? 0) +
-    (s.practiceSessions ?? 0) +
-    (s.moodLogs ?? 0) +
-    (s.sleepLogs ?? 0) +
-    (s.faithNotes ?? 0) +
-    (s.reflections ?? 0)
-  );
-}
 
 function isAlreadyModeratorError(err: unknown): boolean {
   return err instanceof Error && err.message === 'already-moderator';
@@ -87,7 +75,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     reloadUser,
     logOut,
   } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   // Latest translator for callbacks that must not re-run on language change
   // (the isolated-render fallback also returns a fresh `t` every render).
   const tRef = useRef(t);
@@ -109,6 +97,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       : 'none';
   const authorized = effectiveRole === 'admin' || effectiveRole === 'moderator';
   const mayManageModerators = canManageModerators(effectiveRole);
+  const mayViewDirectory = canViewUserDirectory(effectiveRole);
   const mayDeleteUserSummary = canDeleteUserSummary(effectiveRole);
   const mayEditSiteContent = canEditSiteContent(effectiveRole);
 
@@ -138,6 +127,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const [moderators, setModerators] = useState<ModeratorEntry[]>([]);
   const [moderatorsError, setModeratorsError] = useState('');
   const [newModeratorEmail, setNewModeratorEmail] = useState('');
+  const [moderatorTtlDays, setModeratorTtlDays] = useState(90);
   const [moderatorBusy, setModeratorBusy] = useState(false);
   const [moderatorMsg, setModeratorMsg] = useState('');
   const [moderatorError, setModeratorError] = useState('');
@@ -222,8 +212,10 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     setLoadError('');
     try {
       await syncOwnDirectorySummary(user, true);
+      // Directory is admin-only (F32/F19): moderators never fetch it,
+      // so a moderator session cannot see member identity/activity.
       const [userList, contentList] = await Promise.all([
-        listAdminUsers(),
+        mayViewDirectory ? listAdminUsers() : Promise.resolve([]),
         listSiteContent(false),
       ]);
       setUsers(userList);
@@ -250,7 +242,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
         }
       }
     }
-  }, [authorized, user, mayManageModerators, refreshModerators]);
+  }, [authorized, user, mayManageModerators, mayViewDirectory, refreshModerators]);
 
   useEffect(() => {
     void fetchAdminData();
@@ -499,7 +491,9 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     }
     setModeratorBusy(true);
     try {
-      const entry = await appointModerator(email, user.uid);
+      const entry = await appointModerator(email, user.uid, {
+        ttlDays: moderatorTtlDays,
+      });
       setModerators((prev) =>
         prev.some((m) => normalizeEmail(m.email) === email)
           ? prev
@@ -532,6 +526,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       const appointed = await appointModerator(email, user.uid, {
         uid: entry.uid,
         displayName: entry.displayName,
+        ttlDays: moderatorTtlDays,
       });
       setModerators((prev) =>
         prev.some((m) => normalizeEmail(m.email) === email)
@@ -584,10 +579,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       if (userSort === 'name') {
         return (a.displayName || '').localeCompare(b.displayName || '');
       }
-      if (userSort === 'activity') {
-        return totalActivity(b) - totalActivity(a);
-      }
-      return b.lastActiveAt - a.lastActiveAt;
+      return b.createdAt - a.createdAt;
     });
   }, [userSearch, userSort, users]);
 
@@ -777,23 +769,38 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     );
   }
 
+  // No member-activity tiles: last-active and journal/episode/faith
+  // counts are not collected (F32/F19). Moderators do not even get
+  // the member total, since the directory itself is admin-only.
   const statTiles = [
-    { label: 'Tracked members', value: overview.totalUsers, sub: `${overview.activeLast24h} active today` },
-    { label: 'Active (7 days)', value: overview.activeLast7d, sub: 'Signed in this week' },
-    { label: 'Practice sessions', value: overview.totalPractices, sub: `${overview.totalMoods} mood check-ins` },
-    { label: 'Episodes & thoughts', value: overview.totalEpisodes + overview.totalThoughts, sub: `${overview.publishedNotes} live admin notes` },
+    ...(mayViewDirectory
+      ? [
+          {
+            label: tr('Members', 'সদস্য'),
+            value: overview.totalUsers,
+            sub: tr(
+              'Directory is admin-only; no activity is tracked',
+              'ডিরেক্টরি শুধু অ্যাডমিনের জন্য; কোনো কার্যকলাপ ট্র্যাক করা হয় না',
+            ),
+          },
+        ]
+      : []),
+    {
+      label: tr('Published notes', 'প্রকাশিত নোট'),
+      value: overview.publishedNotes,
+      sub: tr('Live for members', 'সদস্যদের জন্য লাইভ'),
+    },
+    {
+      label: tr('Draft notes', 'খসড়া নোট'),
+      value: overview.draftNotes,
+      sub: tr('Hidden until published', 'প্রকাশ না করা পর্যন্ত লুকানো'),
+    },
+    {
+      label: tr('All notes', 'সব নোট'),
+      value: content.length,
+      sub: tr('Across every section', 'সব বিভাগ মিলিয়ে'),
+    },
   ];
-
-  const activityBars = [
-    { label: 'Practice sessions', value: overview.totalPractices },
-    { label: 'Mood check-ins', value: overview.totalMoods },
-    { label: 'Thought / CBT entries', value: overview.totalThoughts },
-    { label: 'Panic episodes logged', value: overview.totalEpisodes },
-    { label: 'Sleep logs', value: overview.totalSleepLogs },
-    { label: 'Faith notes & gratitude', value: overview.totalFaithNotes },
-    { label: 'Reflections', value: overview.totalReflections },
-  ];
-  const maxBar = Math.max(1, ...activityBars.map((b) => b.value));
 
   /* ---------- Verified Admin / Moderator Dashboard ---------- */
   const roleLabel =
@@ -810,7 +817,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
         sub={
           effectiveRole === 'moderator'
             ? t('admin.subModerator')
-            : 'Private GitHub / Firebase owner dashboard for member statistics and live notes across Practice, Learning, Faith, and Motivational sections.'
+            : 'Private owner dashboard for the minimal member directory and live notes. Member activity is not tracked.'
         }
         action={
           <span
@@ -828,8 +835,10 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
           {(
             [
-              { id: 'overview', label: 'Overview & stats' },
-              { id: 'users', label: `Users (${overview.totalUsers})` },
+              { id: 'overview', label: 'Overview' },
+              ...(mayViewDirectory
+                ? [{ id: 'users' as const, label: `Users (${overview.totalUsers})` }]
+                : []),
               { id: 'content', label: `Notes & updates (${content.length})` },
               {
                 id: 'moderators',
@@ -905,25 +914,34 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <SectionTitle sub="Combined usage totals synced across member sessions">
-                Activity breakdown
+              <SectionTitle
+                sub={tr(
+                  'What this console can and cannot see',
+                  'এই কনসোল যা দেখতে পারে ও পারে না',
+                )}
+              >
+                {tr('Member privacy', 'সদস্যের গোপনীয়তা')}
               </SectionTitle>
-              <div className="space-y-3">
-                {activityBars.map((bar) => (
-                  <div key={bar.label}>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="text-mist-300">{bar.label}</span>
-                      <span className="font-semibold text-mist-100">{bar.value}</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-night-900">
-                      <div
-                        className="h-full rounded-full bg-glow-400 transition-all"
-                        style={{ width: `${Math.round((bar.value / maxBar) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <ul className="space-y-2.5 text-sm leading-relaxed text-mist-300">
+                <li>
+                  {tr(
+                    'No activity tracking: journal, episode, faith-note counts and last-active times are not collected or shown.',
+                    'কোনো কার্যকলাপ ট্র্যাকিং নেই: জার্নাল, এপিসোড, বিশ্বাস-নোটের সংখ্যা ও শেষ সক্রিয় থাকার সময় সংগ্রহ বা দেখানো হয় না।',
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    'The member directory (name, email, provider, joined date) is visible to the owner admin only — never to moderators.',
+                    'সদস্য ডিরেক্টরি (নাম, ইমেইল, প্রোভাইডার, যোগদানের তারিখ) শুধু মালিক অ্যাডমিন দেখতে পারেন — মডারেটররা কখনোই নয়।',
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    "Members' private journals, chats, safety plans and contacts stay owner-only in Firestore.",
+                    'সদস্যদের ব্যক্তিগত জার্নাল, চ্যাট, নিরাপত্তা পরিকল্পনা ও কন্টাক্ট Firestore-এ শুধু তাদের নিজেদের কাছেই থাকে।',
+                  )}
+                </li>
+              </ul>
             </Card>
 
             <Card>
@@ -957,7 +975,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       )}
 
       {/* TAB 2: Users Directory */}
-      {activeTab === 'users' && (
+      {activeTab === 'users' && mayViewDirectory && (
         <div className="space-y-4">
           <Card>
             <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
@@ -980,7 +998,6 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
               >
                 <option value="recent">{t('admin.sortRecent')}</option>
                 <option value="name">{t('admin.sortName')}</option>
-                <option value="activity">{t('admin.sortActivity')}</option>
               </select>
             </div>
             <p className="mt-2.5 text-xs text-mist-500">
@@ -1039,8 +1056,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                         {entry.email || 'No email'}
                       </p>
                       <p className="mt-1 text-[11px] text-mist-500">
-                        Joined {entry.createdAt ? fmtDate(entry.createdAt) : 'Unknown'} · Last
-                        active {entry.lastActiveAt ? fmtDate(entry.lastActiveAt) : 'Unknown'}
+                        Joined {entry.createdAt ? fmtDate(entry.createdAt) : 'Unknown'}
                       </p>
                     </div>
                     {mayDeleteUserSummary &&
@@ -1076,26 +1092,6 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       ))}
                   </div>
 
-                  <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Practices: {entry.stats.practiceSessions}
-                    </span>
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Moods: {entry.stats.moodLogs}
-                    </span>
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Thoughts: {entry.stats.thoughtRecords}
-                    </span>
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Episodes: {entry.stats.episodes}
-                    </span>
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Sleep: {entry.stats.sleepLogs}
-                    </span>
-                    <span className="rounded-full bg-night-950/70 px-2.5 py-1 text-mist-300">
-                      Faith notes: {entry.stats.faithNotes}
-                    </span>
-                  </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-night-700/70 pt-2.5">
                     <button
@@ -1141,14 +1137,6 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-mist-500">{t('admin.detailLastActive')}</dt>
-                          <dd className="mt-0.5 text-mist-100">
-                            {entry.lastActiveAt
-                              ? fmtDate(entry.lastActiveAt)
-                              : t('admin.unknown')}
-                          </dd>
-                        </div>
-                        <div>
                           <dt className="text-mist-500">{t('admin.detailUid')}</dt>
                           <dd className="mt-0.5 break-all text-mist-100">{entry.uid}</dd>
                         </div>
@@ -1162,27 +1150,6 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                             </dd>
                           </div>
                         )}
-                      </dl>
-                      <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                        {(
-                          [
-                            [t('admin.statPractices'), entry.stats.practiceSessions],
-                            [t('admin.statMoods'), entry.stats.moodLogs],
-                            [t('admin.statThoughts'), entry.stats.thoughtRecords],
-                            [t('admin.statEpisodes'), entry.stats.episodes],
-                            [t('admin.statSleep'), entry.stats.sleepLogs],
-                            [t('admin.statFaith'), entry.stats.faithNotes],
-                            [t('admin.statReflections'), entry.stats.reflections],
-                          ] as const
-                        ).map(([label, value]) => (
-                          <div
-                            key={label}
-                            className="flex items-center justify-between rounded-xl bg-night-950/60 px-3 py-2"
-                          >
-                            <dt className="text-mist-400">{label}</dt>
-                            <dd className="font-semibold text-mist-100">{value}</dd>
-                          </div>
-                        ))}
                       </dl>
                     </div>
                   )}
@@ -1533,6 +1500,19 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       className="min-h-11"
                     />
                   </Field>
+                  <label className="block text-xs text-mist-400">
+                    {tr('Access expires after', 'প্রবেশাধিকারের মেয়াদ')}
+                    <select
+                      value={moderatorTtlDays}
+                      onChange={(e) => setModeratorTtlDays(Number(e.target.value))}
+                      aria-label={tr('Moderator access duration', 'মডারেটর প্রবেশাধিকারের মেয়াদ')}
+                      className="mt-1 min-h-11 w-full"
+                    >
+                      <option value={30}>{tr('30 days', '৩০ দিন')}</option>
+                      <option value={90}>{tr('90 days', '৯০ দিন')}</option>
+                      <option value={365}>{tr('1 year', '১ বছর')}</option>
+                    </select>
+                  </label>
                   <PrimaryButton type="submit" disabled={moderatorBusy}>
                     {moderatorBusy ? t('admin.appointing') : t('admin.appoint')}
                   </PrimaryButton>
@@ -1586,6 +1566,22 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                                 date: fmtDate(mod.appointedAt),
                               })
                             : t('admin.unknown')}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-mist-500">
+                          {mod.expiresAt
+                            ? isModeratorGrantActive(mod)
+                              ? tr(
+                                  `Content access until ${fmtDate(mod.expiresAt)}`,
+                                  `${fmtDate(mod.expiresAt)} পর্যন্ত কন্টেন্টের প্রবেশাধিকার`,
+                                )
+                              : tr(
+                                  `Access expired ${fmtDate(mod.expiresAt)} — remove and re-appoint to renew`,
+                                  `${fmtDate(mod.expiresAt)}-এ মেয়াদ শেষ — নবায়ন করতে সরিয়ে আবার নিয়োগ করুন`,
+                                )
+                            : tr(
+                                'No expiry recorded (older grant) — remove and re-appoint to set one',
+                                'মেয়াদ লেখা নেই (পুরনো অনুমতি) — মেয়াদ দিতে সরিয়ে আবার নিয়োগ করুন',
+                              )}
                         </p>
                       </div>
                       {confirmRemoveEmail === mod.email ? (

@@ -6,13 +6,15 @@ rules_version = '2';
 // 1. User-owned private data: users/{userId}/{collection}/{document}
 //    Strictly readable/writable/deletable only by owner (`isOwner(userId)`).
 //
-// 2. Admin directory summary: adminUsers/{userId}
+// 2. Admin directory summary: adminUsers/{userId}  (minimal, F32/F19)
 //    Fields: uid (string), displayName (string), email (string),
-//            provider (string), createdAt (number > 0),
-//            lastActiveAt (number > 0), stats (map of 7 non-negative ints).
-//    Written/updated only by owner (`isOwner(userId)`); readable by the
-//    verified owner, the owner admin (`isAdmin()`), or a moderator
-//    (`isModerator()`); deletable only by the verified owner or admin.
+//            provider (string), createdAt (number > 0). Legacy docs may
+//            also carry lastActiveAt/stats placeholders; current clients
+//            write inert values (join time / zeros), never real activity
+//            counts, and readers must not display them.
+//    Written/updated only by owner (`isOwner(userId)`); readable only by
+//    the verified owner or the owner admin (`isAdmin()`) — moderators
+//    have NO directory access; deletable only by owner or admin.
 //
 // 3. Curated site content: siteContent/{contentId}
 //    Fields: section (string enum), title (string), subtitle (string),
@@ -26,7 +28,11 @@ rules_version = '2';
 //    Fields: email (string, == document id, never the owner admin email),
 //            uid (string, may be ''), displayName (string, may be ''),
 //            appointedBy (string matching request.auth.uid),
-//            appointedAt (number > 0).
+//            appointedAt (number > 0), expiresAt (timestamp, optional for
+//            legacy grants), scopes (list, optional; only 'content').
+//    A grant confers powers only while unexpired and in scope
+//    (`isModerator()`); legacy grants without expiresAt/scopes remain
+//    in force as content-only until removed or re-appointed.
 //    Created/updated/deleted only by `isAdmin()`; readable by `isAdmin()`
 //    or by the moderator themselves (verified token email == document
 //    id), which is how the client checks its own moderator status.
@@ -37,7 +43,7 @@ rules_version = '2';
 // Permissions matrix (beyond the owner-only users/{uid}/** tree, which
 // neither admin nor moderator can read):
 //   collection    action          owner*  admin  moderator  other verified
-//   adminUsers    read              yes    yes       yes             no
+//   adminUsers    read              yes    yes       no              no
 //   adminUsers    create/update     yes     no        no             no
 //   adminUsers    delete            yes    yes        no             no
 //   siteContent   read              yes    yes       yes            yes
@@ -95,13 +101,25 @@ service cloud.firestore {
     // anyone registering an unverified account with a moderator's
     // address from inheriting the role. Note email.lower() inside the
     // exists() path: document ids are stored normalized (lowercase).
+    // Moderator powers require an unexpired, content-scoped grant.
+    // Legacy grants (no expiresAt/scopes fields) stay in force as
+    // content-only so publishing these rules never silently locks out
+    // an existing moderator; new appointments always set both.
     function isModerator() {
       return isAuthenticated()
         && 'email_verified' in request.auth.token
         && request.auth.token.email_verified == true
         && 'email' in request.auth.token
         && request.auth.token.email is string
-        && exists(/databases/$(database)/documents/moderators/$(request.auth.token.email.lower()));
+        && exists(/databases/$(database)/documents/moderators/$(request.auth.token.email.lower()))
+        && moderatorGrantActive(
+          get(/databases/$(database)/documents/moderators/$(request.auth.token.email.lower())).data);
+    }
+    function moderatorGrantActive(data) {
+      return (!('expiresAt' in data)
+          || (data.expiresAt is timestamp && request.time < data.expiresAt))
+        && (!('scopes' in data)
+          || (data.scopes is list && 'content' in data.scopes));
     }
     // True when the caller's verified token email is exactly this
     // (already lowercased) moderator document id.
@@ -235,6 +253,8 @@ service cloud.firestore {
     function isValidStatInt(val) {
       return val is int && val >= 0 && val <= 100000;
     }
+    // Legacy placeholder stats: accepted only when every count is 0,
+    // so activity metadata cannot be (re)introduced by any client.
     function isValidAdminStats(stats) {
       return stats is map
         && stats.keys().hasOnly([
@@ -245,13 +265,13 @@ service cloud.firestore {
           'episodes', 'thoughtRecords', 'practiceSessions',
           'moodLogs', 'sleepLogs', 'faithNotes', 'reflections'
         ])
-        && isValidStatInt(stats.episodes)
-        && isValidStatInt(stats.thoughtRecords)
-        && isValidStatInt(stats.practiceSessions)
-        && isValidStatInt(stats.moodLogs)
-        && isValidStatInt(stats.sleepLogs)
-        && isValidStatInt(stats.faithNotes)
-        && isValidStatInt(stats.reflections);
+        && isValidStatInt(stats.episodes) && stats.episodes == 0
+        && isValidStatInt(stats.thoughtRecords) && stats.thoughtRecords == 0
+        && isValidStatInt(stats.practiceSessions) && stats.practiceSessions == 0
+        && isValidStatInt(stats.moodLogs) && stats.moodLogs == 0
+        && isValidStatInt(stats.sleepLogs) && stats.sleepLogs == 0
+        && isValidStatInt(stats.faithNotes) && stats.faithNotes == 0
+        && isValidStatInt(stats.reflections) && stats.reflections == 0;
     }
     function isValidAdminUserSummary(data, userId) {
       return data.keys().hasOnly([
@@ -259,16 +279,20 @@ service cloud.firestore {
           'createdAt', 'lastActiveAt', 'stats'
         ])
         && data.keys().hasAll([
-          'uid', 'displayName', 'email', 'provider',
-          'createdAt', 'lastActiveAt', 'stats'
+          'uid', 'displayName', 'email', 'provider', 'createdAt'
         ])
         && data.uid is string && data.uid == userId
         && data.displayName is string && data.displayName.size() <= 120
         && data.email is string && data.email.size() <= 200
         && data.provider is string && data.provider.size() <= 40
         && data.createdAt is number && data.createdAt > 0
-        && data.lastActiveAt is number && data.lastActiveAt > 0
-        && isValidAdminStats(data.stats);
+        // Legacy placeholders, when present, must be inert: lastActiveAt
+        // may not claim activity after the join time.
+        && (!('lastActiveAt' in data)
+          || (data.lastActiveAt is number
+            && data.lastActiveAt > 0
+            && data.lastActiveAt <= data.createdAt))
+        && (!('stats' in data) || isValidAdminStats(data.stats));
     }
     function isValidSiteContent(data) {
       return data.keys().hasOnly([
@@ -293,7 +317,8 @@ service cloud.firestore {
     }
     function isValidModerator(data, email) {
       return data.keys().hasOnly([
-          'email', 'uid', 'displayName', 'appointedBy', 'appointedAt'
+          'email', 'uid', 'displayName', 'appointedBy', 'appointedAt',
+          'expiresAt', 'scopes'
         ])
         && data.keys().hasAll([
           'email', 'uid', 'displayName', 'appointedBy', 'appointedAt'
@@ -306,7 +331,12 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() <= 120
         && data.appointedBy is string
         && data.appointedBy == request.auth.uid
-        && data.appointedAt is number && data.appointedAt > 0;
+        && data.appointedAt is number && data.appointedAt > 0
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!('scopes' in data)
+          || (data.scopes is list && data.scopes.size() >= 1
+            && data.scopes.size() <= 4
+            && data.scopes.hasOnly(['content'])));
     }
 
     match /users/{userId}/{collection}/{document} {
@@ -324,10 +354,9 @@ service cloud.firestore {
     }
 
     match /adminUsers/{userId} {
-      // Moderators may read the directory, but only the verified owner
-      // or the admin may delete a summary (never a moderator).
-      allow read: if (isOwner(userId) && isVerifiedUser())
-        || isAdmin() || isModerator();
+      // Directory is owner-admin only: moderators get site-content
+      // powers, never member identity/activity metadata (F32/F19).
+      allow read: if (isOwner(userId) && isVerifiedUser()) || isAdmin();
       allow create: if isOwner(userId) && isVerifiedUser()
         && isValidAdminUserSummary(request.resource.data, userId);
       allow update: if isOwner(userId) && isVerifiedUser()

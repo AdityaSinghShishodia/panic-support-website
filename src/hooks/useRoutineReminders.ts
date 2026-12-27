@@ -10,7 +10,11 @@
  *   calendar export is the reliable path (copy says so plainly).
  */
 import { useEffect, useRef } from 'react';
-import { DATA_SCOPE_CHANGED_EVENT } from '../lib/dataStores';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  scopeName,
+} from '../lib/dataStores';
 import {
   ROUTINE_CHANGED_EVENT,
   dueOccurrences,
@@ -54,7 +58,10 @@ export function useRoutineReminders(
             e.itemId === occurrence.itemId &&
             e.scheduledFor === occurrence.scheduledFor,
         );
-        const fireKey = `${occurrence.itemId}|${occurrence.scheduledFor}|${entry?.snoozedUntil ?? ''}`;
+        // Scope in the key: the same occurrence id in the next
+        // account/guest scope is a different person's reminder and
+        // must still fire there.
+        const fireKey = `${scopeName(getActiveDataScope())}|${occurrence.itemId}|${occurrence.scheduledFor}|${entry?.snoozedUntil ?? ''}`;
         if (firedRef.current.has(fireKey)) continue;
         const notified = document.hidden
           ? notifyRef.current(occurrence)

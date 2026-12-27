@@ -50,9 +50,28 @@ describe('PanicMode dialog + grounding styles', () => {
     render(<PanicMode guest onClose={() => {}} />);
     const call = screen.getByRole('link', { name: /Call 999/ });
     expect(call).toHaveAttribute('href', 'tel:999');
+    expect(
+      screen.getByRole('link', { name: /Kaan Pete Roi 09612-119911/ }),
+    ).toHaveAttribute('href', 'tel:09612119911');
     expect(screen.getByText(/do not need an account to reach out/i)).toBeInTheDocument();
     expect(screen.queryByText(/not dangerous/i)).not.toBeInTheDocument();
     expect(screen.getByText(/cannot tell whether symptoms need medical care/i)).toBeInTheDocument();
+  });
+  it('gives signed-in users one-tap 999 and Kaan Pete Roi with hours', () => {
+    mocks.user = { uid: 'owner-1' };
+    render(<PanicMode onClose={() => {}} />);
+    expect(screen.getByRole('link', { name: /Call 999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+    const kaan = screen.getByRole('link', {
+      name: /Kaan Pete Roi 09612-119911 \(daily 3pm–3am\)/,
+    });
+    expect(kaan).toHaveAttribute('href', 'tel:09612119911');
+    expect(screen.getByText(/Or reach a trusted person below/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/do not need an account to reach out/i),
+    ).not.toBeInTheDocument();
   });
   it('shows exactly one grounding style at a time', () => {
     render(<PanicMode guest onClose={() => {}} />);

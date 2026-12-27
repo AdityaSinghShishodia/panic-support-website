@@ -402,7 +402,7 @@ export default function PanicMode({
       <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400/80">
+            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400">
               {t('panic.youAreHere')}
             </p>
             <h1 id="panic-mode-title" className="font-display text-3xl font-medium text-mist-50">
@@ -434,37 +434,47 @@ export default function PanicMode({
           </div>
         </div>
 
-        {guest && (
-          <section
-            aria-label={t('panic.reachOutTitle')}
-            className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
-          >
-            <h2 className="font-display text-base font-medium text-mist-50">
-              {t('panic.reachOutTitle')}
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-mist-300">
-              {t('panic.reachOutBody')}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a
-                href="tel:999"
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+        {/* One-tap crisis numbers for everyone, guest or signed in —
+            a signed-in user in panic should not have to tap through
+            the Reach modal to find 999. */}
+        <section
+          aria-label={t('panic.reachOutTitle')}
+          className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
+        >
+          <h2 className="font-display text-base font-medium text-mist-50">
+            {t('panic.reachOutTitle')}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-mist-300">
+            {guest
+              ? t('panic.reachOutBody')
+              : t('panic.reachOutBodySignedIn')}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href="tel:999"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+            >
+              <IconHeart className="h-4 w-4" />
+              {t('panic.call999')}
+            </a>
+            <a
+              href="tel:09612119911"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+            >
+              <IconHeart className="h-4 w-4" />
+              {t('panic.callKaan')}
+            </a>
+            {onReachSomeone && (
+              <button
+                type="button"
+                onClick={onReachSomeone}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
               >
-                <IconHeart className="h-4 w-4" />
-                {t('panic.call999')}
-              </a>
-              {onReachSomeone && (
-                <button
-                  type="button"
-                  onClick={onReachSomeone}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
-                >
-                  {t('panic.reachSomeone')}
-                </button>
-              )}
-            </div>
-          </section>
-        )}
+                {t('panic.reachSomeone')}
+              </button>
+            )}
+          </div>
+        </section>
 
         {/* Quick Jump Filter Pills */}
         <div className="mb-5 flex flex-wrap gap-2">

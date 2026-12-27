@@ -188,6 +188,50 @@ describe('summarizeDashboard', () => {
   });
 });
 
+describe('canonical episode counts', () => {
+  const ep = (patch: Record<string, unknown>) =>
+    ({
+      symptoms: [],
+      intensity: 5,
+      context: '',
+      afterwards: '',
+      classification: 'yes',
+      minutesToNormal: null,
+      createdAt: at(0),
+      ...patch,
+    }) as never;
+
+  it('counts only yes, de-duplicated, bucketed by localDate', () => {
+    const s = summarizeDashboard({
+      ...empty,
+      episodes: [
+        // Manual linked episode + deterministic check-in doc: one panic.
+        ep({
+          id: 'manual-1',
+          linkedCheckinDate: key(-1),
+          localDate: key(-1),
+          createdAt: at(0),
+        }),
+        ep({
+          id: `checkin_${key(-1)}`,
+          linkedCheckinDate: key(-1),
+          localDate: key(-1),
+          createdAt: at(0),
+        }),
+        // Not panic: never counted.
+        ep({ id: 'no-1', classification: 'no', localDate: key(-1) }),
+        ep({ id: 'unsure-1', classification: 'unsure', localDate: key(0) }),
+        // Backfilled: belongs to its localDate, not createdAt day.
+        ep({ id: 'back-1', localDate: key(-2), createdAt: at(0) }),
+      ],
+    });
+    const byKey = new Map(s.last7.map((d) => [d.key, d.episodes]));
+    expect(byKey.get(key(-1))).toBe(1);
+    expect(byKey.get(key(-2))).toBe(1);
+    expect(byKey.get(key(0))).toBe(0);
+  });
+});
+
 describe('smallStepIndexForDate', () => {
   it('rotates at LOCAL midnight, not UTC midnight', () => {
     // 2026-12-25 00:30 local vs 2026-12-24 23:30 local: different local

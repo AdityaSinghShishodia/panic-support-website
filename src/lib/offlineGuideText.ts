@@ -417,15 +417,34 @@ export const detectChoice = (text: string): Theme | null =>
 
 /** Asks for scripture. */
 export const asksForScripture = anyOf(
-  ['quran*', 'koran', 'hadiths?', 'ayahs?', 'ayat', 'surahs?', 'verses?'],
-  ['কুরআন*', 'কোরআন*', 'কোরান*', 'হাদিস*', 'আয়াত*', 'সূরা*'],
-  ['quran*', 'koran*', 'hadis*', 'ayat*', 'surah?'],
+  [
+    'quran*', 'koran', 'hadiths?', 'ayahs?', 'ayat', 'surahs?', 'verses?',
+    'bible', 'gita', 'psalms?', 'hymns?', 'mantras?',
+  ],
+  [
+    'কুরআন*', 'কোরআন*', 'কোরান*', 'হাদিস*', 'আয়াত*', 'সূরা*',
+    'বাইবেল*', 'গীতা*', 'স্তোত্র*', 'মন্ত্র*',
+  ],
+  [
+    'quran*', 'koran*', 'hadis*', 'ayat*', 'surah?',
+    'bible', 'gita', 'mantra*', 'stotra*',
+  ],
 );
 /** Mentions faith. People also say this while telling how they feel. */
 export const mentionsFaith = anyOf(
-  ['duas?', 'islamic', 'allah', 'prayers?'],
-  ['দোয়া*', 'আল্লাহ*', 'নামাজ*', 'ইসলাম*'],
-  ['doa*', 'dua*', 'allah*', 'namaz*', 'namaj*'],
+  [
+    'duas?', 'islamic', 'allah', 'prayers?', 'hindu*', 'christian*',
+    'church', 'temple', 'mosque', 'puja', 'secular', 'agnostic',
+  ],
+  [
+    'দোয়া*', 'আল্লাহ*', 'নামাজ*', 'ইসলাম*', 'হিন্দু*', 'খ্রিস্টান*',
+    'খ্রিষ্টান*', 'গির্জা*', 'মন্দির*', 'মসজিদ*', 'পূজা*', 'প্রার্থনা*',
+    'উপাসনা*', 'ধর্মনিরপেক্ষ*',
+  ],
+  [
+    'doa*', 'dua*', 'allah*', 'namaz*', 'namaj*', 'hindu*', 'khristan*',
+    'girja*', 'mondir*', 'mosjid*', 'puja*', 'prarthona*', 'upasona*',
+  ],
 );
 
 // ---------------------------------------------------------- Short answers

@@ -5,6 +5,7 @@ import {
   buildChatHistory,
   getReplyLimits,
   isCrisisMessage,
+  BASE_SYSTEM_PROMPT,
   CRISIS_PROMPT_SUFFIX,
   DEFAULT_MAX_TOKENS,
   HISTORY_WINDOW_KEYLESS,
@@ -74,6 +75,28 @@ describe('buildChatRequest provider separation', () => {
     expect(headers.Authorization).toBe(`Bearer ${KEY}`);
     expect(String(req.init.body)).toContain('hello');
     expect(String(req.init.body)).not.toContain(KEY);
+  });
+});
+
+describe('base system prompt crisis numbers', () => {
+  it('carries 999 first and Kaan Pete Roi with real hours in the base prompt', () => {
+    // Not only in the crisis-detected suffix: a phrasing the detector
+    // misses must still get the numbers.
+    expect(BASE_SYSTEM_PROMPT).toContain('call 999 first');
+    expect(BASE_SYSTEM_PROMPT).toContain('Kaan Pete Roi 09612-119911');
+    expect(BASE_SYSTEM_PROMPT).toContain('daily 3pm-3am');
+    expect(BASE_SYSTEM_PROMPT).toContain('not 24/7 and not free');
+    expect(BASE_SYSTEM_PROMPT.indexOf('999')).toBeLessThan(
+      BASE_SYSTEM_PROMPT.indexOf('09612-119911'),
+    );
+    expect(BASE_SYSTEM_PROMPT).not.toContain('a local crisis helpline');
+  });
+
+  it('crisis suffix reinforces with the same numbers and hours', () => {
+    expect(CRISIS_PROMPT_SUFFIX).toContain('call 999 first');
+    expect(CRISIS_PROMPT_SUFFIX).toContain('Kaan Pete Roi 09612-119911');
+    expect(CRISIS_PROMPT_SUFFIX).toContain('daily 3pm-3am');
+    expect(CRISIS_PROMPT_SUFFIX).toContain('not 24/7 and not free');
   });
 });
 

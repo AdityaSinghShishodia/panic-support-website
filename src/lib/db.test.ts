@@ -113,6 +113,11 @@ import {
   __resetActiveDataScopeForTests,
   activateDataScope,
 } from './dataStores';
+import {
+  enqueuePendingSync,
+  processPendingSync,
+  readPendingSync,
+} from './checkinStorage';
 
 const seed = (path: string, data: Record<string, unknown>) =>
   store.set(path, data);
@@ -267,6 +272,98 @@ describe('export v2 / import / wipe', () => {
     expect(result.localStores).toContain('toolbox');
     expect(localStorage.getItem('psw_toolbox')).toBe('["notes"]');
     expect(store.size).toBe(0);
+  });
+
+  it('round-trips fixed hasOnly docs without stamping createdAt; openrouter skipped', async () => {
+    seed('users/user-a/plans/safety-plan', {
+      title: 'Plan',
+      body: 'breathe',
+      updatedAt: 10,
+    });
+    seed('users/user-a/copingCards/default', {
+      title: 'Card',
+      steps: 'step',
+      updatedAt: 11,
+    });
+    seed('users/user-a/settings/trustedContacts', {
+      contacts: [{ id: 'c1', name: 'Mum' }],
+      updatedAt: 12,
+    });
+    seed('users/user-a/settings/openrouter', {
+      key: 'secret',
+      model: 'm',
+      updatedAt: 13,
+    });
+    seed('users/user-a/routineItems/r1', {
+      id: 'r1',
+      name: 'Med',
+      type: 'medicine',
+      times: ['08:00'],
+      createdAt: 100,
+      updatedAt: 0,
+    });
+    const backup = await exportUserDataV2('user-a');
+    store.clear();
+    localStorage.clear();
+    const result = await importUserDataV2('user-a', backup);
+    // Exactly the shapes firestore.rules hasOnly(...) allows.
+    expect(store.get('users/user-a/plans/safety-plan')).toEqual({
+      title: 'Plan',
+      body: 'breathe',
+      updatedAt: 10,
+    });
+    expect(store.get('users/user-a/copingCards/default')).toEqual({
+      title: 'Card',
+      steps: 'step',
+      updatedAt: 11,
+    });
+    expect(store.get('users/user-a/settings/trustedContacts')).toEqual({
+      contacts: [{ id: 'c1', name: 'Mum' }],
+      updatedAt: 12,
+    });
+    // Synced key doc never imported (would be rules-denied keyless).
+    expect(store.has('users/user-a/settings/openrouter')).toBe(false);
+    expect(result.skippedDeleted).toBe(0);
+    // routineItems.updatedAt clamped > 0 (rules require it).
+    expect(
+      (store.get('users/user-a/routineItems/r1')?.updatedAt as number) > 0,
+    ).toBe(true);
+  });
+
+  it('partial export reports unreadable stores instead of silent success', async () => {
+    localStorage.setItem('psw_toolbox_user-a', '{corrupt');
+    localStorage.setItem('psw_chat_provider_user-a', 'keyless');
+    const data = await exportUserDataV2('user-a');
+    expect(data.exportWarnings).toEqual(['toolbox']);
+    expect(data.local.toolbox).toBeUndefined();
+    expect(data.local.chatProvider).toBe('keyless');
+  });
+
+  it('wipe does not resurrect the pending-sync queue via the routine clearer', async () => {
+    await enqueuePendingSync('user-a', [
+      {
+        collection: 'routineItems',
+        docId: 'r1',
+        kind: 'upsert',
+        data: { name: 'Med' },
+      },
+      {
+        collection: 'dailyCheckins',
+        docId: '2026-12-20',
+        kind: 'upsert',
+        data: { date: '2026-12-20' },
+      },
+    ]);
+    expect(localStorage.getItem('psw_pending_sync_user-a')).toBeTruthy();
+    await wipeUserData('user-a');
+    expect(localStorage.getItem('psw_pending_sync_user-a')).toBeNull();
+    expect((await readPendingSync('user-a')).queue).toEqual([]);
+    const written: string[] = [];
+    await processPendingSync('user-a', async (op) => {
+      written.push(op.id);
+    });
+    expect(written).toEqual([]);
+    expect(localStorage.getItem('psw_pending_sync_user-a')).toBeNull();
   });
 
   it('setUserDoc merge keeps sibling settings fields', async () => {

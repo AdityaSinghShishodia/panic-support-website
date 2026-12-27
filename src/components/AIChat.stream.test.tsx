@@ -103,8 +103,11 @@ describe('AIChat streaming replies', () => {
     expect(bodyOf(fetchMock.mock.calls[0]).stream).toBe(true);
 
     await stream.push(event('Breathe'));
+    // Streamed text is coalesced to one render per animation frame.
+    act(() => vi.advanceTimersByTime(16));
     expect(screen.getByTestId('streaming-reply')).toHaveTextContent('Breathe');
     await stream.push(event(' slowly.'));
+    act(() => vi.advanceTimersByTime(16));
     expect(screen.getByTestId('streaming-reply')).toHaveTextContent(
       'Breathe slowly.',
     );

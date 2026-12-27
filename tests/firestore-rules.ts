@@ -21,6 +21,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  Timestamp,
   collection,
   deleteDoc,
   doc,
@@ -440,7 +441,7 @@ function adminSummary(uid: string): Record<string, unknown> {
     displayName: 'Alice',
     email: 'alice@example.com',
     provider: 'password',
-    createdAt: 1,
+    createdAt: 2,
     lastActiveAt: 2,
     stats: {
       episodes: 0,
@@ -476,6 +477,20 @@ describe('adminUsers/{uid}', () => {
     const badStats = adminSummary(ALICE);
     (badStats.stats as Record<string, unknown>).episodes = -1;
     await assertFails(setDoc(doc(aliceDb, 'adminUsers', ALICE), badStats));
+    // Real activity counts can never be (re)introduced (F32/F19).
+    const realStats = adminSummary(ALICE);
+    (realStats.stats as Record<string, unknown>).faithNotes = 3;
+    await assertFails(setDoc(doc(aliceDb, 'adminUsers', ALICE), realStats));
+    // lastActiveAt may not claim activity after the join time.
+    await assertFails(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), {
+        ...adminSummary(ALICE),
+        lastActiveAt: 999,
+      }),
+    );
+    // The minimal shape (no legacy placeholders) is accepted.
+    const { lastActiveAt: _la, stats: _st, ...minimal } = adminSummary(ALICE);
+    await assertSucceeds(setDoc(doc(aliceDb, 'adminUsers', ALICE), minimal));
     await assertFails(
       setDoc(doc(aliceDb, 'adminUsers', ALICE), {
         ...adminSummary(ALICE),
@@ -619,7 +634,7 @@ async function seedModerators(...emails: string[]): Promise<void> {
 }
 
 describe('moderators/{email} and moderator powers', () => {
-  it('moderator can read adminUsers and create/update/delete siteContent', async () => {
+  it('moderator cannot read adminUsers but can create/update/delete siteContent', async () => {
     await seedModerators(MOD_EMAIL);
     const aliceDb = verifiedDb(ALICE);
     await assertSucceeds(
@@ -627,8 +642,9 @@ describe('moderators/{email} and moderator powers', () => {
     );
 
     const modDb = moderatorDb();
-    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
-    await assertSucceeds(getDocs(collection(modDb, 'adminUsers')));
+    // Directory is admin-only (F32/F19): no member identity/activity.
+    await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertFails(getDocs(collection(modDb, 'adminUsers')));
 
     await assertSucceeds(
       setDoc(doc(modDb, 'siteContent', 'mod-note'), siteContent(MOD_UID)),
@@ -650,8 +666,11 @@ describe('moderators/{email} and moderator powers', () => {
       setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
     );
     const modDb = moderatorDb('Mod@Example.COM');
-    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
     await assertSucceeds(getDoc(doc(modDb, 'moderators', MOD_EMAIL)));
+    await assertSucceeds(
+      setDoc(doc(modDb, 'siteContent', 'case-note'), siteContent(MOD_UID)),
+    );
   });
 
   it('moderator cannot manage moderators, delete adminUsers, or read private data', async () => {
@@ -735,6 +754,44 @@ describe('moderators/{email} and moderator powers', () => {
     if (ownSnap.exists()) {
       throw new Error('bob@example.com moderator doc should not exist');
     }
+  });
+
+  it('expired or out-of-scope moderator grants confer no powers', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
+        scopes: ['content'],
+      });
+    });
+    const expiredDb = moderatorDb();
+    await assertFails(
+      setDoc(doc(expiredDb, 'siteContent', 'note1'), siteContent(MOD_UID)),
+    );
+    // Own doc is still readable so the client can explain the expiry.
+    await assertSucceeds(getDoc(doc(expiredDb, 'moderators', MOD_EMAIL)));
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        scopes: ['something-else'],
+      });
+    });
+    await assertFails(
+      setDoc(doc(moderatorDb(), 'siteContent', 'note2'), siteContent(MOD_UID)),
+    );
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        scopes: ['content'],
+      });
+    });
+    await assertSucceeds(
+      setDoc(doc(moderatorDb(), 'siteContent', 'note3'), siteContent(MOD_UID)),
+    );
   });
 
   it('admin can appoint/remove moderators and delete adminUsers; invalid moderator docs denied', async () => {

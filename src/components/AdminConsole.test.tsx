@@ -176,13 +176,13 @@ describe('Admin helpers & secret route guards', () => {
           updatedBy: 'admin-uid',
         },
       ],
-      now,
     );
 
     expect(summary.totalUsers).toBe(1);
-    expect(summary.activeLast24h).toBe(1);
-    expect(summary.totalPractices).toBe(5);
-    expect(summary.totalEpisodes).toBe(2);
+    // Activity metadata is never aggregated (F32/F19), even when a
+    // legacy entry still carries counts.
+    expect(summary).not.toHaveProperty('activeLast24h');
+    expect(summary).not.toHaveProperty('totalFaithNotes');
     expect(summary.publishedNotes).toBe(1);
     expect(summary.notesBySection.practice).toBe(1);
   });
@@ -203,6 +203,8 @@ describe('AdminConsole UI & security gate', () => {
         displayName: opts?.displayName ?? '',
         appointedBy,
         appointedAt: 1_700_100_000_000,
+        expiresAt: 1_700_100_000_000 + (opts?.ttlDays ?? 90) * 86_400_000,
+        scopes: ['content'],
       }),
     );
     vi.mocked(removeModerator).mockResolvedValue(undefined);
@@ -278,7 +280,7 @@ describe('AdminConsole UI & security gate', () => {
     expect(listAdminUsers).not.toHaveBeenCalled();
   });
 
-  it('loads users, displays statistics, and publishes + deletes site content notes when authorized', async () => {
+  it('loads users (minimal directory, no activity), and publishes + deletes site content notes when authorized', async () => {
     vi.mocked(useAuth).mockReturnValue({
       user: AUTHORIZED_ADMIN_USER,
       loading: false,
@@ -306,7 +308,10 @@ describe('AdminConsole UI & security gate', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Users \(1\)/i }));
     expect(await screen.findByText('Sara')).toBeInTheDocument();
     expect(screen.getByText('sara@example.com')).toBeInTheDocument();
-    expect(screen.getByText('Practices: 6')).toBeInTheDocument();
+    // Minimal directory: legacy counts on the entry are never shown.
+    expect(screen.queryByText(/Practices:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Faith notes:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last active/i)).not.toBeInTheDocument();
 
     // Switch to Notes & updates tab, publish a note, then delete it
     fireEvent.click(screen.getByRole('tab', { name: /Notes & updates/i }));
@@ -343,6 +348,8 @@ describe('AdminConsole UI & security gate', () => {
         displayName: 'Mina Moderator',
         appointedBy: 'admin-uid',
         appointedAt: 1_700_000_000_000,
+        expiresAt: 1_800_000_000_000,
+        scopes: ['content'],
       },
     ]);
     vi.mocked(useAuth).mockReturnValue(makeAuth(AUTHORIZED_ADMIN_USER));
@@ -389,6 +396,7 @@ describe('AdminConsole UI & security gate', () => {
       expect(appointModerator).toHaveBeenCalledWith(
         'new@example.com',
         'admin-uid',
+        { ttlDays: 90 },
       ),
     );
     expect(
@@ -426,7 +434,7 @@ describe('AdminConsole UI & security gate', () => {
       expect(appointModerator).toHaveBeenCalledWith(
         'sara@example.com',
         'admin-uid',
-        { uid: 'u1', displayName: 'Sara' },
+        { uid: 'u1', displayName: 'Sara', ttlDays: 90 },
       ),
     );
     expect(
@@ -440,7 +448,7 @@ describe('AdminConsole UI & security gate', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('moderator sees badge, read-only directory, no moderator management, but can edit content', async () => {
+  it('moderator gets no directory at all, no moderator management, but can edit content', async () => {
     vi.mocked(resolveAdminRole).mockResolvedValue('moderator');
     vi.mocked(listSiteContent).mockResolvedValue([
       {
@@ -466,18 +474,18 @@ describe('AdminConsole UI & security gate', () => {
     expect(screen.getByLabelText('Your role: Moderator')).toBeInTheDocument();
     expect(listModerators).not.toHaveBeenCalled();
 
-    // Directory is read-only: no delete, no appoint.
-    fireEvent.click(
-      await screen.findByRole('tab', { name: /Users \(1\)/i }),
-    );
-    expect(await screen.findByText('Sara')).toBeInTheDocument();
+    // Directory is admin-only (F32/F19): no Users tab, never fetched,
+    // no member identity or activity anywhere in the moderator view.
     expect(
-      screen.queryByRole('button', { name: 'Remove entry' }),
+      screen.queryByRole('tab', { name: /Users/i }),
     ).not.toBeInTheDocument();
+    expect(listAdminUsers).not.toHaveBeenCalled();
+    expect(screen.queryByText('Sara')).not.toBeInTheDocument();
+    expect(screen.queryByText(/sara@example\.com/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Faith notes:/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Appoint as moderator' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/Only the admin can remove/i)).toBeInTheDocument();
+      screen.getByText(/No activity tracking/i),
+    ).toBeInTheDocument();
 
     // Moderators tab explains the limit and offers no controls.
     fireEvent.click(screen.getByRole('tab', { name: /^Moderators$/i }));
@@ -627,7 +635,8 @@ describe('AdminConsole UI & security gate', () => {
     });
     expect(await screen.findByText('Sara')).toBeInTheDocument();
 
-    // Sort by name puts Karim before Sara; sort by activity reverses it.
+    // Sort by name puts Karim before Sara; newest-members reverses it
+    // (Karim joined later). There is no activity sort any more.
     const names = () =>
       screen
         .getAllByRole('heading', { level: 3 })
@@ -638,17 +647,22 @@ describe('AdminConsole UI & security gate', () => {
     });
     expect(names()).toEqual(['Karim', 'Sara']);
     fireEvent.change(screen.getByLabelText('Sort users'), {
-      target: { value: 'activity' },
+      target: { value: 'recent' },
     });
-    expect(names()).toEqual(['Sara', 'Karim']);
+    expect(names()).toEqual(['Karim', 'Sara']);
+    expect(screen.queryByText(/Faith notes:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last active/i)).not.toBeInTheDocument();
 
     // Expandable per-user detail.
     const showButtons = screen.getAllByRole('button', { name: 'Show details' });
     fireEvent.click(showButtons[0]);
     expect(screen.getByText('Sign-in provider')).toBeInTheDocument();
     expect(screen.getByText('User ID')).toBeInTheDocument();
-    expect(screen.getByText('u1')).toBeInTheDocument();
-    expect(screen.getByText('Reflections')).toBeInTheDocument();
+    // Newest-first sort: Karim (u2) is the first card expanded.
+    expect(screen.getByText('u2')).toBeInTheDocument();
+    // Minimal directory: no activity counts in the detail either.
+    expect(screen.queryByText('Reflections')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Faith notes:/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
     await waitFor(() =>
       expect(screen.queryByText('Sign-in provider')).not.toBeInTheDocument(),

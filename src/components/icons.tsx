@@ -244,7 +244,13 @@ export function IconKey({ className }: { className?: string }) {
   );
 }
 
-export function IconStar({ className, filled }: { className?: string; filled?: boolean }) {
+export function IconStar({
+  className,
+  filled,
+}: {
+  className?: string;
+  filled?: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -346,6 +352,54 @@ export function IconMoon({ className }: { className?: string }) {
   return (
     <Icon className={className}>
       <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+    </Icon>
+  );
+}
+
+/** Telephone handset — emergency quick call. */
+export function IconPhone({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.5-2.5L20 15v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 6.2 2 2 0 0 1 5 4z" />
+    </Icon>
+  );
+}
+
+/** Circled i — collapsed chat privacy / model info. */
+export function IconInfo({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5" />
+      <path d="M12 7.6v.4" />
+    </Icon>
+  );
+}
+
+/** Trash can — clear chat history. */
+export function IconTrash({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4.5 6.5h15M9.5 6V4.5A1.5 1.5 0 0 1 11 3h2a1.5 1.5 0 0 1 1.5 1.5V6M6.5 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-13M10 10.5v6M14 10.5v6" />
+    </Icon>
+  );
+}
+
+/** Speech bubble with lines — emergency quick message. */
+export function IconMessage({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9A1.5 1.5 0 0 1 18.5 16H9l-5 4z" />
+      <path d="M7.5 8.5h9M7.5 11.5h6" />
+    </Icon>
+  );
+}
+
+/** Chevron right — subtle "more" affordance. */
+export function IconChevronRight({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="m9 5 7 7-7 7" />
     </Icon>
   );
 }

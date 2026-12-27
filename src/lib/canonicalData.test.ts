@@ -7,6 +7,7 @@ import {
   checkinEpisodeId,
   countPanicEpisodes,
   dedupeEpisodes,
+  dropPreWipeCheckins,
   derivedDaySummary,
   mergeCheckinDraft,
   moodLabelForScore,
@@ -140,6 +141,72 @@ describe('episodes canonical: check-in auto-log', () => {
     expect(action.id).toBe('manual-1');
     expect(action.episode.linkedCheckinDate).toBeUndefined();
     expect(action.episode.classification).toBe('yes');
+  });
+});
+
+describe('hidden duplicate + wipe guard', () => {
+  it('panic removal also deletes the hidden checkin_{date} duplicate', () => {
+    const manual = episode({ linkedCheckinDate: DATE });
+    const hidden = episode({
+      id: checkinEpisodeId(DATE),
+      source: 'checkin',
+      linkedCheckinDate: DATE,
+    });
+    const noPanic = checkin({
+      panic: { ...checkin().panic, hadEpisode: false },
+    });
+    const action = planEpisodeSync(noPanic, [manual, hidden], NOW);
+    expect(action.kind).toBe('unlink');
+    if (action.kind !== 'unlink') return;
+    expect(action.alsoDelete).toEqual([checkinEpisodeId(DATE)]);
+  });
+
+  it('migration does not fabricate a sleep log from the untouched 7h default', () => {
+    const writes = planMigration({
+      checkins: [
+        checkin({
+          sleepHours: 7,
+          sleepQuality: undefined,
+          mood: null,
+          panic: { ...checkin().panic, hadEpisode: false },
+        }),
+      ],
+      episodes: [],
+      sleepLogs: [],
+      moodLogs: [],
+      now: NOW,
+    });
+    expect(writes).toEqual([]);
+    // A recorded 7h (quality present) still migrates.
+    const recorded = planMigration({
+      checkins: [
+        checkin({
+          sleepHours: 7,
+          sleepQuality: 'good',
+          mood: null,
+          panic: { ...checkin().panic, hadEpisode: false },
+        }),
+      ],
+      episodes: [],
+      sleepLogs: [],
+      moodLogs: [],
+      now: NOW,
+    });
+    expect(recorded.map((w) => w.collection)).toEqual(['sleepLogs']);
+  });
+
+  it('dropPreWipeCheckins drops stale local rows, keeps cloud/newer rows', () => {
+    const stale = checkin({ updatedAt: 100 });
+    const newer = checkin({ date: '2026-12-21', updatedAt: 300 });
+    const inCloud = checkin({ date: '2026-12-19', updatedAt: 100 });
+    expect(
+      dropPreWipeCheckins(
+        [stale, newer, inCloud],
+        new Set(['2026-12-19']),
+        200,
+      ).map((c) => c.date),
+    ).toEqual(['2026-12-21', '2026-12-19']);
+    expect(dropPreWipeCheckins([stale], new Set(), 0)).toHaveLength(1);
   });
 });
 

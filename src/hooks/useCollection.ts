@@ -2,7 +2,13 @@
  * useCollection — live Firestore subscription for one per-user collection.
  * Returns the documents in chronological order (oldest first) plus a loading flag.
  */
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  collection,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+} from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { db } from '../lib/firestore';
@@ -11,6 +17,14 @@ import type { WithId } from '../types';
 export function useCollection<T extends { createdAt?: number }>(
   uid: string | null,
   collectionName: string,
+  options?: {
+    /**
+     * Subscribe to only the most recent N documents (still returned
+     * oldest-first). Bounds reads/memory for collections that grow
+     * without limit, e.g. chat history. Omit for the full collection.
+     */
+    limitToLast?: number;
+  },
 ) {
   const [items, setItems] = useState<WithId<T>[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,15 +46,27 @@ export function useCollection<T extends { createdAt?: number }>(
     }
     setLoading(true);
     let cancelled = false;
-    const q = query(
-      collection(db, 'users', uid, collectionName),
-      orderBy('createdAt', 'asc'),
-    );
+    const limitToLast = options?.limitToLast;
+    const q = limitToLast
+      ? query(
+          collection(db, 'users', uid, collectionName),
+          orderBy('createdAt', 'desc'),
+          limit(limitToLast),
+        )
+      : query(
+          collection(db, 'users', uid, collectionName),
+          orderBy('createdAt', 'asc'),
+        );
     const unsub = onSnapshot(
       q,
       (snap) => {
         if (cancelled) return;
-        setItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as T) })));
+        const docs = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as T),
+        }));
+        // Bounded query reads newest-first; restore chronological order.
+        setItems(limitToLast ? docs.reverse() : docs);
         setLoading(false);
       },
       (snapshotError) => {
@@ -60,7 +86,7 @@ export function useCollection<T extends { createdAt?: number }>(
       cancelled = true;
       unsub();
     };
-  }, [uid, collectionName]);
+  }, [uid, collectionName, options?.limitToLast]);
 
   return { items, loading, error };
 }

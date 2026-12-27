@@ -6,7 +6,7 @@
  * Copy stays short; the limits (open tab only, no medical advice)
  * are stated once, where they matter.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   DATA_SCOPE_CHANGED_EVENT,
@@ -123,6 +123,17 @@ export default function RoutineReminders() {
   const [now, setNow] = useState(() => new Date());
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState('');
+  // Per-field validation errors, announced with their field
+  // (aria-invalid + aria-describedby) instead of only as a form alert.
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    times?: string;
+    endDate?: string;
+  }>({});
+  const timesErrorId = useId();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const firstTimeInputRef = useRef<HTMLInputElement>(null);
+  const endDateInputRef = useRef<HTMLInputElement>(null);
   const [permission, setPermission] =
     useState<PermissionState>(permissionState);
   const [statusMsg, setStatusMsg] = useState('');
@@ -242,6 +253,30 @@ export default function RoutineReminders() {
 
   const saveDraft = () => {
     if (!draft) return;
+    const errors: typeof fieldErrors = {};
+    if (!draft.name.trim()) {
+      errors.name = tr('Enter a name first.', 'প্রথমে নাম লিখুন।');
+    }
+    if (!draft.times.some(isValidRoutineTime)) {
+      errors.times = tr('Add at least one time.', 'অন্তত একটি সময় যোগ করুন।');
+    }
+    if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) {
+      errors.endDate = tr(
+        'The end date is before the start date.',
+        'শেষের তারিখ শুরুর তারিখের আগে।',
+      );
+    }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setFormError('');
+      (errors.name
+        ? nameInputRef
+        : errors.times
+          ? firstTimeInputRef
+          : endDateInputRef
+      ).current?.focus();
+      return;
+    }
     const saved = upsertRoutineItem({
       id: draft.id,
       name: draft.name,
@@ -265,6 +300,7 @@ export default function RoutineReminders() {
     }
     setDraft(null);
     setFormError('');
+    setFieldErrors({});
     reload();
   };
 
@@ -330,6 +366,7 @@ export default function RoutineReminders() {
             onClick={() => {
               setDraft(blankDraft());
               setFormError('');
+              setFieldErrors({});
             }}
           >
             {tr('Add reminder', 'রিমাইন্ডার যোগ করুন')}
@@ -351,14 +388,17 @@ export default function RoutineReminders() {
               : tr('New reminder', 'নতুন রিমাইন্ডার')}
           </SectionTitle>
           <form
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               saveDraft();
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={tr('Name', 'নাম')}>
+              <Field label={tr('Name', 'নাম')} error={fieldErrors.name}>
                 <input
+                  ref={nameInputRef}
+                  aria-required="true"
                   value={draft.name}
                   maxLength={MAX_NAME_LENGTH}
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -400,8 +440,13 @@ export default function RoutineReminders() {
                 {draft.times.map((time, index) => (
                   <span key={index} className="flex items-center gap-1">
                     <input
+                      ref={index === 0 ? firstTimeInputRef : undefined}
                       type="time"
                       value={time}
+                      aria-invalid={fieldErrors.times ? true : undefined}
+                      aria-describedby={
+                        fieldErrors.times ? timesErrorId : undefined
+                      }
                       aria-label={tr(`Time ${index + 1}`, `সময় ${index + 1}`)}
                       className="!w-auto"
                       onChange={(e) => {
@@ -441,6 +486,14 @@ export default function RoutineReminders() {
                   </GhostButton>
                 )}
               </div>
+              {fieldErrors.times && (
+                <p
+                  id={timesErrorId}
+                  className="mt-1.5 text-sm leading-relaxed text-rosesoft-300"
+                >
+                  {fieldErrors.times}
+                </p>
+              )}
             </fieldset>
 
             {draft.type === 'medicine' && (
@@ -501,8 +554,12 @@ export default function RoutineReminders() {
                   }
                 />
               </Field>
-              <Field label={tr('End date (optional)', 'শেষের তারিখ (ঐচ্ছিক)')}>
+              <Field
+                label={tr('End date (optional)', 'শেষের তারিখ (ঐচ্ছিক)')}
+                error={fieldErrors.endDate}
+              >
                 <input
+                  ref={endDateInputRef}
                   type="date"
                   value={draft.endDate}
                   min={draft.startDate || undefined}
@@ -720,6 +777,7 @@ export default function RoutineReminders() {
                         onClick={() => {
                           setDraft(draftOf(item));
                           setFormError('');
+                          setFieldErrors({});
                         }}
                       >
                         {tr('Edit', 'বদলান')}
@@ -815,8 +873,8 @@ export default function RoutineReminders() {
                     'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। এই অ্যাপ চিকিৎসা পরামর্শ দেয় না। আপনার তালিকা আপনার অ্যাকাউন্টের ডেটাবেসে সংরক্ষিত হয় এবং সব ডিভাইসে সিঙ্ক হয়; রিমাইন্ডার শুধু অ্যাপ খোলা থাকলেই আসে, তাই অ্যাপ বন্ধ থাকলে মনে করিয়ে দিতে ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
                   )
                 : tr(
-                    'Reminders only — follow your doctor’s prescription. This app gives no medical advice. As a guest, your list stays on this device only; sign in to save it to your account database. Reminders fire only while the app is open — use the calendar export for closed-app reminders.',
-                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। এই অ্যাপ চিকিৎসা পরামর্শ দেয় না। অতিথি হিসেবে আপনার তালিকা শুধু এই ডিভাইসেই থাকে; অ্যাকাউন্টের ডেটাবেসে সংরক্ষণ করতে সাইন ইন করুন। রিমাইন্ডার শুধু অ্যাপ খোলা থাকলেই আসে — অ্যাপ বন্ধ থাকলে মনে করিয়ে দিতে ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                    'Reminders only — follow your doctor’s prescription. This app gives no medical advice. As a guest, your list stays on this device only; signing in does not move this guest list into an account. To move it yourself, export your guest data in Settings before signing in, then restore that backup in the account. Reminders fire only while the app is open — use the calendar export for closed-app reminders.',
+                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। এই অ্যাপ চিকিৎসা পরামর্শ দেয় না। অতিথি হিসেবে আপনার তালিকা শুধু এই ডিভাইসেই থাকে; সাইন ইন করলে এই অতিথি তালিকা কোনো অ্যাকাউন্টে চলে যায় না। নিজে সরাতে চাইলে সাইন ইন করার আগে সেটিংস থেকে অতিথি ডেটা রপ্তানি করুন, তারপর অ্যাকাউন্টে সেই ব্যাকআপ ফিরিয়ে আনুন। রিমাইন্ডার শুধু অ্যাপ খোলা থাকলেই আসে — অ্যাপ বন্ধ থাকলে মনে করিয়ে দিতে ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
                   )}
             </p>
           </Card>

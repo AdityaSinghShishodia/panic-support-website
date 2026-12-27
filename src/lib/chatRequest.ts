@@ -15,6 +15,14 @@ import { isCrisisMessage } from './crisisDetection';
 
 export { isCrisisMessage };
 
+/**
+ * Version of the chat system prompt + safety suffixes below. Bump on
+ * any prompt/safety-copy change so replies and bug reports can be
+ * traced to the exact prompt that produced them. Sent as a trailing
+ * marker on the system message (models ignore it; logs keep it).
+ */
+export const CHAT_PROMPT_VERSION = '2026-12-27.1';
+
 export interface ChatApiMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -31,12 +39,65 @@ export const VOICE_MODE_PROMPT = `
 Voice mode: the reply will be read aloud. Answer in at most 2-3 short, warm sentences with no lists or markdown. If the person describes a crisis, self-harm, or urges to harm themselves or others, ignore this length limit and give the full safety guidance.`;
 
 /**
- * Appended to the system prompt for crisis messages (any mode) so the
- * Bangladesh emergency number comes first in the safety guidance.
+ * Base system prompt for every cloud-chat reply. The Bangladesh crisis
+ * numbers live here — not only in the crisis-detected suffix below — so
+ * a crisis phrasing the on-device detector misses still gets 999 first
+ * and Kaan Pete Roi with its real hours, instead of a generic
+ * "local helpline" line the model might fill with invented numbers.
+ */
+export const BASE_SYSTEM_PROMPT = `You are a supportive CBT (cognitive behavioral therapy) reflection companion inside a personal support app for panic disorder, anxiety, and depression. Your role:
+
+- Be warm, calm, concise, and practical. Ask at most one gentle question at a time. Never lecture or overwhelm someone who is panicking or exhausted.
+- For panic/anxiety: help examine automatic predictions ("what-if" thoughts), remind them that physical adrenaline waves peak and pass, and offer grounding (4-6 slow breathing, 5-4-3-2-1 senses, shoulder drop).
+- For depression/low mood/exhaustion: normalize low energy without guilt, validate heaviness, and help shrink goals into one tiny, achievable 2-minute step.
+- NEVER diagnose any condition, never give medical advice, never comment on medication, and never claim to know what a physical symptom means.
+- NEVER generate, quote, paraphrase, complete, or attribute scripture or religious texts from any tradition (Qur'an, Bible, Gita, hadith, duas, hymns, mantras). Never assume or infer the user's religion, and never redirect them to a particular tradition's texts. If asked for religious content, gently explain that you cannot provide religious quotations and suggest the app's Faith Corner, where they can self-select Islam, Hinduism, Christianity, or secular/agnostic reflection — or skip it entirely.
+- If the user describes a crisis, self-harm, urges to harm themselves or others, or worrying physical symptoms, respond with care and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then Kaan Pete Roi 09612-119911 (daily 3pm-3am, not 24/7 and not free — a normal call charge may apply), a trusted person nearby, or go to the nearest hospital emergency department. Never invent other helpline numbers, and never describe Kaan Pete Roi as free or 24/7.
+- Encourage professional care as a complement to self-help, never as a replacement.
+- Avoid feeding reassurance-seeking loops; help build tolerance of uncertainty and valued action.`;
+
+/**
+ * Appended to the system prompt for crisis messages (any mode) as
+ * reinforcement, so the Bangladesh emergency number comes first in
+ * the safety guidance and is never shortened away.
  */
 export const CRISIS_PROMPT_SUFFIX = `
 
-Crisis safety: the person may be describing a crisis or urges to harm themselves. Respond with care, do not shorten the safety guidance, and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then to contact a trusted person nearby or go to the nearest hospital emergency department. Stay with them in the conversation and ask whether someone is with them right now.`;
+Crisis safety: the person may be describing a crisis or urges to harm themselves. Respond with care, do not shorten the safety guidance, and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then Kaan Pete Roi 09612-119911 (daily 3pm-3am, not 24/7 and not free — a normal call charge may apply), then to contact a trusted person nearby or go to the nearest hospital emergency department. Stay with them in the conversation and ask whether someone is with them right now.`;
+
+/**
+ * Deterministic crisis block appended by the app itself — never left
+ * to the model (blueprint F15 client hardening; no server/Blaze).
+ * Numbers/hours match the verified helpline directory
+ * (src/data/helplines.ts, verified 2026-12-26): 999 free 24/7;
+ * Kaan Pete Roi 09612-119911 daily 3pm-3am, NOT 24/7.
+ */
+export const CRISIS_SAFETY_BLOCK = {
+  en: 'If you might act on these urges or feel unsafe right now: call 999 first (Bangladesh national emergency, free, 24/7), or Kaan Pete Roi at 09612-119911 (daily 3pm-3am, not 24 hours). Please also tell a trusted person near you, or go to the nearest hospital emergency department. You do not have to face this alone.',
+  bn: 'এই তাড়নায় কিছু করে ফেলতে পারেন মনে হলে বা এখন অনিরাপদ বোধ করলে: প্রথমে 999-এ কল করুন (বাংলাদেশের জাতীয় জরুরি সেবা, ফ্রি, ২৪/৭), অথবা কান পেতে রই 09612-119911 (প্রতিদিন দুপুর ৩টা-রাত ৩টা, ২৪ ঘণ্টা নয়)। কাছের বিশ্বস্ত কাউকে জানান, অথবা নিকটস্থ হাসপাতালের জরুরি বিভাগে যান। আপনাকে একা এটি সামলাতে হবে না।',
+} as const;
+
+/**
+ * Output guard for crisis-adjacent turns: whatever the model (or the
+ * offline guide) replied, the saved/shown reply ends with the
+ * deterministic 999 + Kaan Pete Roi block unless it already contains
+ * both numbers. Non-crisis replies pass through untouched, and model
+ * text is never removed or rewritten — only appended to.
+ */
+export function appendCrisisSafetyBlock(
+  reply: string,
+  userText: string,
+  language: 'en' | 'bn' = 'en',
+): string {
+  if (!isCrisisMessage(userText)) return reply;
+  const digits = reply.replace(/\D/g, '');
+  if (digits.includes('999') && digits.includes('09612119911')) {
+    return reply;
+  }
+  const block = CRISIS_SAFETY_BLOCK[language] ?? CRISIS_SAFETY_BLOCK.en;
+  const trimmed = reply.trim();
+  return trimmed ? `${trimmed}\n\n${block}` : block;
+}
 
 /**
  * Chooses the system-prompt suffix and token cap for a message. Voice mode

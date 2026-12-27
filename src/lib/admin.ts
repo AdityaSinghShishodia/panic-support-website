@@ -7,7 +7,12 @@
  * never manage moderators or delete user summaries.
  */
 import type { User } from 'firebase/auth';
-import type { AdminUserDirectoryEntry, SiteContentItem, SiteContentSection } from '../types';
+import type {
+  AdminUserDirectoryEntry,
+  ModeratorEntry,
+  SiteContentItem,
+  SiteContentSection,
+} from '../types';
 
 export const ADMIN_GITHUB_UID = '155909255';
 export const ADMIN_EMAIL = 'hasan.tng33@gmail.com';
@@ -107,6 +112,44 @@ export function canEditSiteContent(role: AdminRole): boolean {
 }
 
 /**
+ * Only the owner admin may read the member directory. Moderators get
+ * site-content powers only — no member emails, counts, or activity
+ * (blueprint F32/F19; enforced again in `firestore.rules`).
+ */
+export function canViewUserDirectory(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/** The only moderator scope that exists today: edit curated site notes. */
+export const MODERATOR_SCOPE_CONTENT = 'content';
+/** Default lifetime of a new moderator grant. */
+export const MODERATOR_DEFAULT_TTL_DAYS = 90;
+
+/**
+ * Whether a moderator grant is still in force at `now`. Legacy grants
+ * with no recorded expiry (`expiresAt` 0/absent) stay in force until
+ * the admin removes or re-appoints them — silently expiring existing
+ * moderators on upgrade would lock them out without warning.
+ */
+export function isModeratorGrantActive(
+  entry: Pick<ModeratorEntry, 'expiresAt'> | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!entry) return false;
+  return !entry.expiresAt || entry.expiresAt > now;
+}
+
+/** Whether a grant carries a scope (legacy grants default to content). */
+export function moderatorHasScope(
+  entry: Pick<ModeratorEntry, 'scopes'> | null | undefined,
+  scope: string = MODERATOR_SCOPE_CONTENT,
+): boolean {
+  if (!entry) return false;
+  const scopes = entry.scopes?.length ? entry.scopes : [MODERATOR_SCOPE_CONTENT];
+  return scopes.includes(scope);
+}
+
+/**
  * True when a Firestore error means the security rules denied the
  * operation — e.g. the moderator rules have not been published yet, so
  * `moderators/{email}` reads are denied for everyone. The UI uses this
@@ -161,49 +204,20 @@ export function sanitizeHttpUrl(url: string): string {
 
 export interface AdminOverviewStats {
   totalUsers: number;
-  activeLast7d: number;
-  activeLast24h: number;
-  totalPractices: number;
-  totalEpisodes: number;
-  totalThoughts: number;
-  totalMoods: number;
-  totalSleepLogs: number;
-  totalFaithNotes: number;
-  totalReflections: number;
   publishedNotes: number;
   draftNotes: number;
   notesBySection: Record<SiteContentSection, number>;
 }
 
+/**
+ * Overview totals. Member activity (last-active, journal/episode/
+ * faith-note counts) is intentionally NOT aggregated here — that
+ * metadata is no longer collected (blueprint F32/F19).
+ */
 export function computeAdminOverview(
   users: AdminUserDirectoryEntry[],
   content: SiteContentItem[],
-  now = Date.now(),
 ): AdminOverviewStats {
-  const dayAgo = now - 86_400_000;
-  const weekAgo = now - 7 * 86_400_000;
-
-  let activeLast7d = 0;
-  let activeLast24h = 0;
-  let totalPractices = 0;
-  let totalEpisodes = 0;
-  let totalThoughts = 0;
-  let totalMoods = 0;
-  let totalSleepLogs = 0;
-  let totalFaithNotes = 0;
-  let totalReflections = 0;
-
-  for (const u of users) {
-    if (u.lastActiveAt >= weekAgo) activeLast7d += 1;
-    if (u.lastActiveAt >= dayAgo) activeLast24h += 1;
-    totalPractices += u.stats?.practiceSessions ?? 0;
-    totalEpisodes += u.stats?.episodes ?? 0;
-    totalThoughts += u.stats?.thoughtRecords ?? 0;
-    totalMoods += u.stats?.moodLogs ?? 0;
-    totalSleepLogs += u.stats?.sleepLogs ?? 0;
-    totalFaithNotes += u.stats?.faithNotes ?? 0;
-    totalReflections += u.stats?.reflections ?? 0;
-  }
 
   const notesBySection: Record<SiteContentSection, number> = {
     practice: 0,
@@ -225,15 +239,6 @@ export function computeAdminOverview(
 
   return {
     totalUsers: users.length,
-    activeLast7d,
-    activeLast24h,
-    totalPractices,
-    totalEpisodes,
-    totalThoughts,
-    totalMoods,
-    totalSleepLogs,
-    totalFaithNotes,
-    totalReflections,
     publishedNotes,
     draftNotes,
     notesBySection,

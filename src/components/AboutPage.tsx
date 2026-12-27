@@ -70,7 +70,7 @@ const copy = {
       ['Episode tracking', 'Log attacks and recovery time, and watch your own pattern change.'],
       ['Calm games', 'Small games to keep a racing brain gently busy.'],
       ['Bangla & English', 'The whole core experience in both languages.'],
-      ['Faith corner', 'Optional Islamic comfort and dhikr counter, only if you want it.'],
+      ['Faith corner', 'Optional Islam, Hindu, Christian, or secular reflection — only the path you choose yourself, nothing pre-selected.'],
       ['Private by design', 'PIN lock, verified accounts, and your data stays yours.'],
     ],
     missionTitle: 'Our mission',
@@ -98,7 +98,7 @@ const copy = {
     supportShare: 'Share the app',
     cta: 'Open your calm space',
     disclaimer:
-      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, please seek urgent medical help.',
+      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, call 999 first (free, 24/7) or seek urgent medical help. Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7).',
   },
   bn: {
     back: 'অ্যাপে ফিরে যান',
@@ -124,7 +124,7 @@ const copy = {
       ['এপিসোড ট্র্যাকিং', 'অ্যাটাক আর সুস্থ হওয়ার সময় লিখুন, নিজের প্যাটার্ন বদলাতে দেখুন।'],
       ['শান্ত গেম', 'দৌড়ানো মস্তিষ্ককে আলতো ব্যস্ত রাখার ছোট গেম।'],
       ['বাংলা ও ইংরেজি', 'পুরো মূল অভিজ্ঞতা দুই ভাষাতেই।'],
-      ['বিশ্বাসের কোণ', 'ঐচ্ছিক ইসলামিক সান্ত্বনা আর জিকির কাউন্টার, শুধু আপনি চাইলে।'],
+      ['বিশ্বাসের কোণ', 'ঐচ্ছিক ইসলাম, হিন্দু, খ্রিস্টীয় বা ধর্মনিরপেক্ষ ভাবনা — শুধু আপনার নিজের বেছে নেওয়া পথ, কিছুই আগে থেকে বেছে দেওয়া নয়।'],
       ['ডিজাইনেই প্রাইভেট', 'PIN লক, যাচাই করা অ্যাকাউন্ট, আর আপনার ডেটা আপনারই।'],
     ],
     missionTitle: 'আমাদের মিশন',
@@ -152,7 +152,7 @@ const copy = {
     supportShare: 'অ্যাপটি শেয়ার করুন',
     cta: 'আপনার শান্ত জায়গা খুলুন',
     disclaimer:
-      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে অনুগ্রহ করে জরুরি চিকিৎসা নিন।',
+      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা) বা জরুরি চিকিৎসা নিন। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়)।',
   },
 } as const;
 
@@ -170,7 +170,7 @@ function ContributorChip({ person }: { person: Contributor }) {
         `${person.name} (@${person.login}) on GitHub`,
         `${person.name} (@${person.login}) GitHub-এ`,
       )}
-      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
+      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex min-h-11 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
     >
       {avatarFailed ? (
         <span
@@ -351,7 +351,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowAllContributors(true)}
-                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
               >
                 {c.contributorsMore(hiddenContributors)}
               </button>
@@ -362,7 +362,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowAllContributors(false)}
-                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
               >
                 {c.contributorsLess}
               </button>
@@ -388,7 +388,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 href="https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
                 target="_blank"
                 rel="noreferrer"
-                className="bg-glow-500 hover:bg-glow-400 rounded-full px-6 py-3 font-semibold text-white transition"
+                className="bg-glow-400 hover:bg-glow-300 text-on-accent inline-flex min-h-11 items-center rounded-full px-6 py-3 font-semibold transition"
               >
                 {c.supportCode}
               </a>
@@ -426,7 +426,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           <button
             type="button"
             onClick={onExit}
-            className="bg-glow-500 hover:bg-glow-400 rounded-full px-8 py-3.5 font-semibold text-white transition"
+            className="bg-glow-400 hover:bg-glow-300 text-on-accent rounded-full px-8 py-3.5 font-semibold transition"
           >
             {c.cta}
           </button>

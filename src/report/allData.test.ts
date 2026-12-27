@@ -14,6 +14,50 @@ import { reflectionStorageKey, loadReflections } from '../lib/dramaTriangle';
 const ms = (d: string) => Date.parse(`${d}T12:00:00`);
 
 describe('all-data report adapter', () => {
+  it('sleep/mood duplicates collapse to one canonical entry per date', () => {
+    const all = buildAllData({
+      sleepLogs: [
+        {
+          date: '2026-12-23',
+          hours: 5,
+          quality: 'poor',
+          createdAt: ms('2026-12-23'),
+        },
+        // Newer correction for the same night wins.
+        {
+          id: 'sleep_2026-12-23',
+          date: '2026-12-23',
+          hours: 7,
+          quality: 'good',
+          createdAt: ms('2026-12-23'),
+          updatedAt: ms('2026-12-24'),
+        } as never,
+        // Corrupt row dropped, not averaged as 0 hours.
+        {
+          date: '2026-12-22',
+          hours: 'x',
+          quality: 'okay',
+          createdAt: ms('2026-12-22'),
+        } as never,
+      ],
+      moodLogs: [
+        { mood: 'low', createdAt: ms('2026-12-23') },
+        {
+          id: 'mood_2026-12-23',
+          mood: 'calm',
+          localDate: '2026-12-23',
+          createdAt: ms('2026-12-25'),
+          updatedAt: ms('2026-12-25'),
+        } as never,
+      ],
+    });
+    expect(all.sleepLogs).toEqual([
+      { date: '2026-12-23', hours: 7, quality: 'good' },
+    ]);
+    // Backfilled mood counts on its localDate, once.
+    expect(all.moodLogs).toEqual([{ date: '2026-12-23', mood: 'calm' }]);
+  });
+
   it('labels CBT vs quick notes and joins CBT fields', () => {
     const cbt = thoughtRecordToNote({
       situation: 'Class presentation',
@@ -328,6 +372,39 @@ describe('all-data learning/games/support + corrupt rows', () => {
     expect(week.supportNetwork?.reachOutDates).toEqual(['2026-12-23']);
     expect(week.supportNetwork?.reachOutTotal).toBe(2);
     expect(hasAnyData(week)).toBe(true);
+  });
+
+  it('sleep/mood duplicates collapse to one canonical day', () => {
+    const all = buildAllData({
+      sleepLogs: [
+        { date: '2026-12-23', hours: 5, quality: 'poor', createdAt: 100 },
+        {
+          date: '2026-12-23',
+          hours: 8,
+          quality: 'good',
+          createdAt: 100,
+          updatedAt: 200,
+        } as never,
+        { date: '2026-12-24', hours: 0, quality: 'poor', createdAt: 100 },
+      ],
+      moodLogs: [
+        { mood: 'low', createdAt: ms('2026-12-25') },
+        {
+          mood: 'calm',
+          createdAt: ms('2026-12-25'),
+          localDate: '2026-12-23',
+          updatedAt: ms('2026-12-25') + 1,
+        } as never,
+      ],
+    });
+    expect(all.sleepLogs).toEqual([
+      { date: '2026-12-23', hours: 8, quality: 'good' },
+    ]);
+    // Backfilled mood counts on its localDate, not creation day.
+    expect(all.moodLogs).toEqual([
+      { date: '2026-12-23', mood: 'calm' },
+      { date: '2026-12-25', mood: 'low' },
+    ]);
   });
 
   it('corrupt rows are skipped/degraded, never crash', () => {

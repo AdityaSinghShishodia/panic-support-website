@@ -1,5 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  clearJournalDraftCache,
+  emptyJournalDraft,
+  flushJournalDraftWrites,
+  writeJournalDraft,
+} from '../lib/journalDraft';
 import ThoughtJournal from './ThoughtJournal';
 
 const journalDraftKey = (uid: string | null) =>
@@ -20,8 +27,11 @@ vi.mock('../lib/db', () => ({
 }));
 
 describe('ThoughtJournal draft scoping', () => {
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
+    clearJournalDraftCache('user-a');
+    clearJournalDraftCache('user-b');
     auth.uid = 'user-a';
   });
 
@@ -50,18 +60,39 @@ describe('ThoughtJournal draft scoping', () => {
     fireEvent.change(screen.getByLabelText(/Situation/), {
       target: { value: 'a draft' },
     });
+    // Autosaved encrypted: an envelope under this account's key,
+    // never the plaintext.
     await waitFor(() =>
-      expect(localStorage.getItem(journalDraftKey('user-a'))).toContain(
-        'a draft',
-      ),
+      expect(localStorage.getItem(journalDraftKey('user-a'))).toBeTruthy(),
     );
+    await flushJournalDraftWrites('user-a');
+    const stored = localStorage.getItem(journalDraftKey('user-a')) as string;
+    expect(stored).not.toContain('a draft');
+    expect(JSON.parse(stored)).toMatchObject({ v: 1 });
     expect(localStorage.getItem('psw_journal_draft')).toBeNull();
     expect(localStorage.getItem(journalDraftKey(null))).toBeNull();
 
     // Switching account remounts with that account's (empty) draft.
+    clearJournalDraftCache('user-a');
     auth.uid = 'user-b';
     rerender(<ThoughtJournal />);
     fireEvent.click(screen.getByRole('button', { name: 'Full CBT' }));
     expect(screen.getByLabelText(/Situation/)).toHaveValue('');
+  });
+  it('restores an encrypted draft after decryption', async () => {
+    writeJournalDraft(
+      { ...emptyJournalDraft(), situation: 'saved situation' },
+      'user-a',
+    );
+    await flushJournalDraftWrites('user-a');
+    // Simulate a fresh page load: no in-memory copy.
+    clearJournalDraftCache('user-a');
+    render(<ThoughtJournal />);
+    fireEvent.click(screen.getByRole('button', { name: 'Full CBT' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Situation/)).toHaveValue('saved situation'),
+    );
+    // The stored draft was not deleted by the initial empty form.
+    expect(localStorage.getItem(journalDraftKey('user-a'))).toBeTruthy();
   });
 });

@@ -41,8 +41,16 @@ export interface UnifiedEpisode {
   avoided?: string;
 }
 
-export const asClass = (v: string | undefined | null): EpisodeClass =>
-  v === 'no' || v === 'unsure' ? v : 'yes';
+/**
+ * Only an explicit 'yes' counts as panic (same rule as
+ * lib/canonicalData.isPanicEpisode). Check-in-derived episodes pass
+ * fallback 'yes' (hadEpisode is the claim); a tracker row with a
+ * missing/unknown classification is 'unsure', never panic.
+ */
+export const asClass = (
+  v: string | undefined | null,
+  fallback: EpisodeClass = 'yes',
+): EpisodeClass => (v === 'yes' || v === 'no' || v === 'unsure' ? v : fallback);
 
 const checkinIdDate = (id: string | undefined): string | null => {
   const m = id?.match(/^checkin_(\d{4}-\d{2}-\d{2})$/);
@@ -88,7 +96,10 @@ export function unifyEpisodes(
         whatHelped: e.whatHelped,
         avoided: e.avoided,
       };
-      if (e.id && byId.has(e.id)) { duplicatesMerged += 1; continue; }
+      if (e.id && byId.has(e.id)) {
+        duplicatesMerged += 1;
+        continue;
+      }
       if (e.id) byId.set(e.id, u);
       if (!checkinEpByDate.has(c.date)) checkinEpByDate.set(c.date, u);
       out.push(u);
@@ -98,7 +109,10 @@ export function unifyEpisodes(
   const seenTrackerIds = new Set<string>();
   for (const t of tracker) {
     if (t.id) {
-      if (seenTrackerIds.has(t.id)) { duplicatesMerged += 1; continue; }
+      if (seenTrackerIds.has(t.id)) {
+        duplicatesMerged += 1;
+        continue;
+      }
       seenTrackerIds.add(t.id);
     }
     const linkedDate = t.linkedCheckinDate ?? checkinIdDate(t.id) ?? undefined;
@@ -114,15 +128,18 @@ export function unifyEpisodes(
       if (t.afterwards) match.afterwards = t.afterwards;
       if (t.minutesToNormal != null) match.minutesToNormal = t.minutesToNormal;
       // The user's own classification wins over the check-in default.
-      match.classification = asClass(t.classification);
+      match.classification = asClass(t.classification, 'unsure');
       duplicatesMerged += 1;
       continue;
     }
-    if (match && match.source === 'both') { duplicatesMerged += 1; continue; }
+    if (match && match.source === 'both') {
+      duplicatesMerged += 1;
+      continue;
+    }
     out.push({
       date: t.date,
       source: 'tracker',
-      classification: asClass(t.classification),
+      classification: asClass(t.classification, 'unsure'),
       intensity: t.intensity || null,
       symptoms: t.symptoms,
       context: t.context,

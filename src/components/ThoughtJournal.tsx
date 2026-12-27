@@ -9,6 +9,13 @@ import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
 import { addItem, deleteItem, updateItem } from '../lib/db';
+import {
+  isJournalDraftEmpty,
+  readJournalDraft,
+  removeJournalDraft,
+  subscribeJournalDraft,
+  writeJournalDraft,
+} from '../lib/journalDraft';
 import type { ThoughtRecord, WithId } from '../types';
 import {
   Card,
@@ -174,12 +181,6 @@ function toggleList(list: string[], item: string): string[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
-/** Account-scoped journal draft key (guest included). The legacy
- *  unscoped draft is deleted on sight, never shown to anyone: it
- *  cannot be attributed to an account safely. */
-const journalDraftKey = (uid: string | null) =>
-  `psw_journal_draft_${uid ?? 'guest'}`;
-
 export default function ThoughtJournal() {
   const { user } = useAuth();
   // Remount per account so one person's draft/form never carries over.
@@ -206,33 +207,53 @@ function ThoughtJournalScope() {
   );
 
   const [mode, setMode] = useState<'quick' | 'cbt'>('quick');
-  const [form, setForm] = useState<typeof EMPTY_TEXT>(() => {
+  // The draft is AES-GCM encrypted at rest (lib/journalDraft). A
+  // legacy plain-JSON draft is served immediately and migrated; an
+  // encrypted draft decrypts a moment after mount, so autosave
+  // stays paused until hydration lands — otherwise the initial
+  // empty form would delete the stored draft before it is read.
+  const [initialDraft] = useState(() => {
     try {
+      // Legacy unscoped draft: deleted on sight, never shown to
+      // anyone — it cannot be attributed to an account safely.
       window.localStorage.removeItem('psw_journal_draft');
-      const raw = window.localStorage.getItem(journalDraftKey(uid));
-      if (raw)
-        return {
-          ...EMPTY_TEXT,
-          ...(JSON.parse(raw) as Partial<typeof EMPTY_TEXT>),
-        };
-    } catch {
-      /* ignore a corrupt draft */
-    }
-    return EMPTY_TEXT;
-  });
-  // Autosave the in-progress draft (this account's scope only) so
-  // switching tabs or reloading loses nothing.
-  useEffect(() => {
-    try {
-      if (Object.values(form).some((v) => v.trim())) {
-        window.localStorage.setItem(journalDraftKey(uid), JSON.stringify(form));
-      } else {
-        window.localStorage.removeItem(journalDraftKey(uid));
-      }
     } catch {
       /* storage may be unavailable */
     }
-  }, [form, uid]);
+    return readJournalDraft(uid);
+  });
+  const [form, setForm] = useState<typeof EMPTY_TEXT>(() => ({
+    ...EMPTY_TEXT,
+    ...initialDraft.draft,
+  }));
+  const [draftReady, setDraftReady] = useState(() => !initialDraft.pending);
+  useEffect(() => {
+    if (draftReady) return;
+    const apply = () => {
+      const { draft, pending } = readJournalDraft(uid);
+      if (pending) return;
+      // Fill only fields the person has not typed into yet.
+      setForm((current) => {
+        const next = { ...current };
+        for (const field of Object.keys(
+          EMPTY_TEXT,
+        ) as (keyof typeof EMPTY_TEXT)[]) {
+          if (!next[field].trim()) next[field] = draft[field];
+        }
+        return next;
+      });
+      setDraftReady(true);
+    };
+    apply();
+    return subscribeJournalDraft(apply);
+  }, [draftReady, uid]);
+  // Autosave the in-progress draft (this account's scope only) so
+  // switching tabs or reloading loses nothing.
+  useEffect(() => {
+    if (!draftReady) return;
+    if (isJournalDraftEmpty(form)) removeJournalDraft(uid);
+    else writeJournalDraft(form, uid);
+  }, [form, uid, draftReady]);
   const [feelings, setFeelings] = useState<string[]>([]);
   const [thoughtTags, setThoughtTags] = useState<string[]>([]);
   const [behaviors, setBehaviors] = useState<string[]>([]);
@@ -272,11 +293,7 @@ function ThoughtJournalScope() {
   };
 
   const reset = () => {
-    try {
-      window.localStorage.removeItem(journalDraftKey(uid));
-    } catch {
-      /* ignore */
-    }
+    removeJournalDraft(uid);
     setForm(EMPTY_TEXT);
     setFeelings([]);
     setThoughtTags([]);

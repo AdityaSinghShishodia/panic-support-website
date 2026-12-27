@@ -81,6 +81,21 @@ describe('sanitizeRoutineItem', () => {
     expect(sanitizeRoutineItem(null)).toBeNull();
   });
 
+  it('repairs non-positive stamps rules would permanently reject', () => {
+    const clean = sanitizeRoutineItem(
+      {
+        name: 'X',
+        type: 'medicine',
+        times: ['08:00'],
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      123456,
+    );
+    expect(clean?.createdAt).toBe(123456);
+    expect(clean?.updatedAt).toBe(123456);
+  });
+
   it('drops food for non-medicine types and normalises all-days to empty', () => {
     const clean = sanitizeRoutineItem({
       name: 'Walk',

@@ -182,7 +182,6 @@ export default function DramaTriangleGame() {
     setRecentIds(recent);
     setEntries(loadReflections(undefined, scope));
     resetPractice(pickNextScenario(recent));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
   /** Surprise me: a fresh scenario, avoiding this round's played ones. */
@@ -226,9 +225,9 @@ export default function DramaTriangleGame() {
     const ok = await confirmDialog(
       L(
         'Delete your whole reflection log on this device? This cannot be undone.',
-        'এই ডিভাইসে তোমার পুরো প্রতিফলন লগ মুছে ফেলবে? এটা ফেরানো যাবে না।',
+        'এই ডিভাইসে আপনার পুরো প্রতিফলন লগ মুছে ফেলবেন? এটা ফেরানো যাবে না।',
       ),
-      L('Delete', 'মুছে ফেলো'),
+      L('Delete', 'মুছে ফেলুন'),
     );
     if (!ok) return;
     setEntries(clearReflections(undefined, scope));
@@ -317,16 +316,16 @@ export default function DramaTriangleGame() {
           <div className="mb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">
-                {L('Choose a scenario', 'একটা দৃশ্য বেছে নাও')}
+                {L('Choose a scenario', 'একটা দৃশ্য বেছে নিন')}
               </h3>
               <GhostButton onClick={surpriseScenario}>
-                {L('Surprise me — new scenario', 'অবাক করো — নতুন দৃশ্য')}
+                {L('Surprise me — new scenario', 'অবাক করুন — নতুন দৃশ্য')}
               </GhostButton>
             </div>
             <p className="mt-1 text-xs text-mist-500">
               {L(
                 'A different scenario each play: ones you have played this round wait until the whole set is done. Tap any card to replay it anyway.',
-                'প্রতিবার আলাদা দৃশ্য: এই রাউন্ডে খেলা হয়ে যাওয়াগুলো পুরো সেট শেষ না হওয়া পর্যন্ত অপেক্ষা করে। তবু চাইলে যেকোনো কার্ডে ট্যাপ করে আবার খেলতে পারো।',
+                'প্রতিবার আলাদা দৃশ্য: এই রাউন্ডে খেলা হয়ে যাওয়াগুলো পুরো সেট শেষ না হওয়া পর্যন্ত অপেক্ষা করে। তবু চাইলে যেকোনো কার্ডে ট্যাপ করে আবার খেলতে পারেন।',
               )}
             </p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -360,7 +359,7 @@ export default function DramaTriangleGame() {
           <Triangle position={position} lang={lang} />
           <p className="mt-1 text-center text-xs text-mist-500" aria-live="polite">
             {path.length
-              ? `${L('Your path', 'তোমার পথ')}: ${path
+              ? `${L('Your path', 'আপনার পথ')}: ${path
                   .map((p) =>
                     lang === 'bn'
                       ? p === 'adult'
@@ -369,7 +368,7 @@ export default function DramaTriangleGame() {
                       : p,
                   )
                   .join(' → ')}`
-              : L('The white dot shows where you are on the triangle.', 'সাদা বিন্দুটা দেখায় তুমি ত্রিভুজের কোথায় আছো।')}
+              : L('The white dot shows where you are on the triangle.', 'সাদা বিন্দুটা দেখায় আপনি ত্রিভুজের কোথায় আছেন।')}
           </p>
 
           <h3 className="mt-4 font-semibold">{scenario.title[lang]}</h3>
@@ -378,7 +377,7 @@ export default function DramaTriangleGame() {
           {!enteredAs && (
             <div className="mt-4">
               <p className="text-sm font-medium">
-                {L('Honestly — which corner do you usually enter first?', 'সত্যি করে বলো — সাধারণত কোন কোণে আগে ঢোকো?')}
+                {L('Honestly — which corner do you usually enter first?', 'সত্যি করে বলুন — সাধারণত কোন কোণে আগে ঢোকেন?')}
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-3">
                 {(Object.keys(ROLES) as Role[]).map((role) => (
@@ -421,8 +420,8 @@ export default function DramaTriangleGame() {
             <div className="mt-4">
               <p className="text-sm leading-relaxed text-mist-300">
                 {exitedTriangle(path)
-                  ? L('You found an Adult exit in this practice. Notice how that felt — that is the skill growing.', 'এই অনুশীলনে তুমি অ্যাডাল্ট বেরোনোর পথ পেয়েছ। অনুভূতিটা খেয়াল করো — এভাবেই দক্ষতা বাড়ে।')
-                  : L('No exit this time — that is normal practice data, not failure. Replay and try a different choice, or replay entering from another role.', 'এবার বেরোনো হয়নি — এটা স্বাভাবিক অনুশীলনের তথ্য, ব্যর্থতা নয়। আবার খেলে অন্য পছন্দ চেষ্টা করো, বা অন্য ভূমিকা থেকে ঢুকে দেখো।')}
+                  ? L('You found an Adult exit in this practice. Notice how that felt — that is the skill growing.', 'এই অনুশীলনে আপনি অ্যাডাল্ট বেরোনোর পথ পেয়েছেন। অনুভূতিটা খেয়াল করুন — এভাবেই দক্ষতা বাড়ে।')
+                  : L('No exit this time — that is normal practice data, not failure. Replay and try a different choice, or replay entering from another role.', 'এবার বেরোনো হয়নি — এটা স্বাভাবিক অনুশীলনের তথ্য, ব্যর্থতা নয়। আবার খেলে অন্য পছন্দ চেষ্টা করুন, বা অন্য ভূমিকা থেকে ঢুকে দেখুন।')}
               </p>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <PrimaryButton onClick={surpriseScenario}>
@@ -443,7 +442,7 @@ export default function DramaTriangleGame() {
       {mode === 'quiz' && (
         <div>
           <p className="text-sm text-mist-300">
-            {L('Read the line. Which corner is speaking?', 'লাইনটা পড়ো। কোন কোণ থেকে বলা হচ্ছে?')}{' '}
+            {L('Read the line. Which corner is speaking?', 'লাইনটা পড়ুন। কোন কোণ থেকে বলা হচ্ছে?')}{' '}
             <span className="text-mist-500">
               ({quizIdx + 1}/{QUIZ.length} · {L('score', 'স্কোর')} {quizScore})
             </span>
@@ -515,12 +514,12 @@ export default function DramaTriangleGame() {
                 <p className="mt-1 text-sm text-mist-300">
                   {L(
                     `Found an Adult exit in ${summary.exits} of ${summary.total} practices`,
-                    `${summary.total} বারের মধ্যে ${summary.exits} বার অ্যাডাল্ট বেরোনোর পথ পেয়েছ`,
+                    `${summary.total} বারের মধ্যে ${summary.exits} বার অ্যাডাল্ট বেরোনোর পথ পেয়েছেন`,
                   )}
                 </p>
               </div>
               <div className="rounded-2xl border border-night-700/60 p-4">
-                <h3 className="font-semibold">{L('Where you enter first', 'কোথা থেকে আগে ঢোকো')}</h3>
+                <h3 className="font-semibold">{L('Where you enter first', 'কোথা থেকে আগে ঢোকেন')}</h3>
                 {(Object.keys(ROLES) as Role[]).map((role) => (
                   <p key={role} className="mt-1 text-sm text-mist-300">
                     {ROLES[role].name[lang]}: {summary.enteredCounts[role]}
@@ -557,7 +556,7 @@ export default function DramaTriangleGame() {
             </PrimaryButton>
             {summary.total > 0 && (
               <GhostButton danger onClick={deleteReflections}>
-                {L('Delete my reflection log', 'আমার প্রতিফলন লগ মুছে ফেলো')}
+                {L('Delete my reflection log', 'আমার প্রতিফলন লগ মুছে ফেলুন')}
               </GhostButton>
             )}
           </div>

@@ -256,10 +256,10 @@ export default function LearningLibrary() {
 
   const query = search.trim().toLowerCase();
   const visibleResources = query
-    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, ...r.summary, ...r.summaryBn, ...r.keyPoints].join(' ').toLowerCase().includes(query))
+    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, r.taglineBn, ...r.summary, ...r.summaryBn, ...r.keyPoints, ...r.keyPointsBn].join(' ').toLowerCase().includes(query))
     : LEARNING_RESOURCES;
   const visibleBooks = query
-    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why].join(' ').toLowerCase().includes(query))
+    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why, b.whyBn].join(' ').toLowerCase().includes(query))
     : BOOK_RECS;
 
   const visibleAdminNotes = query
@@ -323,7 +323,7 @@ export default function LearningLibrary() {
                     <h3 className="font-semibold text-mist-100">{r.title}</h3>
                     <p className="text-[13px] font-medium text-mist-500 mt-0.5">{r.source}</p>
                     <p className="text-sm text-mist-400 mt-1.5 leading-relaxed">
-                      {r.tagline}
+                      {tr(r.tagline, r.taglineBn)}
                     </p>
                   </div>
                   {fav && <IconStar filled className="w-4 h-4 text-glow-300 shrink-0" />}
@@ -384,7 +384,7 @@ export default function LearningLibrary() {
                   <h3 className="font-semibold text-mist-100">{b.title}</h3>
                   <p className="text-[13px] font-medium text-mist-500 mt-0.5">{b.author}</p>
                   <p className="text-sm text-mist-300 mt-2 leading-relaxed">
-                    {b.why}
+                    {tr(b.why, b.whyBn)}
                   </p>
                 </div>
                 <button
@@ -458,9 +458,9 @@ export default function LearningLibrary() {
         <dl className="space-y-3">
           {GLOSSARY.map((g) => (
             <div key={g.term}>
-              <dt className="text-sm font-semibold text-mist-100">{g.term}</dt>
+              <dt className="text-sm font-semibold text-mist-100">{tr(g.term, g.termBn)}</dt>
               <dd className="text-sm text-mist-300 leading-relaxed">
-                {g.meaning}{' '}
+                {tr(g.meaning, g.meaningBn)}{' '}
                 <button type="button" className="text-glow-300 underline" onClick={() => {
                   const r = LEARNING_RESOURCES.find((x) => x.id === g.resourceId);
                   if (r) openResource(r);

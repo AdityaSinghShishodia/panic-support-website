@@ -138,9 +138,7 @@ describe('routine encryption + database sync', () => {
         },
       ]),
     );
-    expect(readRoutineItems(null).map((i) => i.name)).toEqual([
-      'LegacyTablet',
-    ]);
+    expect(readRoutineItems(null).map((i) => i.name)).toEqual(['LegacyTablet']);
     await flushRoutineWrites(null);
     const raw = localStorage.getItem(routineItemsStorageKey(null)) ?? '';
     expect(raw).not.toContain('LegacyTablet');
@@ -244,18 +242,35 @@ describe('routine encryption + database sync', () => {
     );
   });
 
-  it('guest rows merge into the account on sign-in, no duplicates', async () => {
-    upsertRoutineItem({ name: 'Guest tablet', type: 'medicine', times: ['08:00'] });
+  it('guest rows are NOT adopted into whichever account signs in', async () => {
+    // Shared-device privacy: person A's guest medicine list must not
+    // be uploaded into person B's account by a silent sign-in sync.
+    const guestItem = upsertRoutineItem({
+      name: 'Guest tablet',
+      type: 'medicine',
+      times: ['08:00'],
+    })!;
+    logOccurrence(guestItem.id, '2026-12-27T08:00', 'taken', null);
     await flushRoutineWrites(null);
     const result = await syncRoutineWithCloud(UID);
     expect(result.ok).toBe(true);
-    expect(readRoutineItems(UID).map((i) => i.name)).toEqual(['Guest tablet']);
-    expect(readRoutineItems(null)).toHaveLength(0);
-    expect(cloudItems()).toHaveLength(1);
-    // Second sync does not duplicate.
-    await syncRoutineWithCloud(UID);
-    expect(readRoutineItems(UID)).toHaveLength(1);
-    expect(cloudItems()).toHaveLength(1);
+    expect(readRoutineItems(UID)).toHaveLength(0);
+    expect(cloudItems()).toHaveLength(0);
+    expect(cloudLog()).toHaveLength(0);
+    // Guest scope is untouched and still there on return to guest.
+    expect(readRoutineItems(null).map((i) => i.name)).toEqual([
+      'Guest tablet',
+    ]);
+    expect(localStorage.getItem(routineItemsStorageKey(null))).toBeTruthy();
+    // A second account signing in gets nothing either.
+    await syncRoutineWithCloud('user-b');
+    expect(readRoutineItems('user-b')).toHaveLength(0);
+    expect(
+      [...cloud.docs.keys()].filter((k) =>
+        k.startsWith('user-b/routineItems/'),
+      ),
+    ).toHaveLength(0);
+    expect(readRoutineItems(null)).toHaveLength(1);
   });
 
   it('delete tombstone beats a stale cloud copy from another device', async () => {
@@ -277,6 +292,32 @@ describe('routine encryption + database sync', () => {
     });
     await syncRoutineWithCloud(UID);
     expect(readRoutineItems(UID)).toHaveLength(0);
+    expect(cloudItems()).toHaveLength(0);
+  });
+
+  it('second device does not resurrect routine rows after a wipe elsewhere', async () => {
+    activateDataScope(UID);
+    upsertRoutineItem({
+      name: 'Pre-wipe tablet',
+      type: 'medicine',
+      times: ['08:00'],
+    });
+    await settle();
+    expect(cloudItems()).toHaveLength(1);
+    // Another device wipes everything: cloud rows gone, only the
+    // dataTombstones generation marker remains.
+    await new Promise((r) => setTimeout(r, 10));
+    const wipedAt = Date.now();
+    cloud.docs.clear();
+    cloud.docs.set(cloud.key(UID, 'settings', 'dataTombstones'), {
+      wipedAt,
+      deletedHashes: [],
+      updatedAt: wipedAt,
+    });
+    const result = await syncRoutineWithCloud(UID);
+    expect(result.ok).toBe(true);
+    expect(readRoutineItems(UID)).toHaveLength(0);
+    await settle();
     expect(cloudItems()).toHaveLength(0);
   });
 
@@ -302,9 +343,9 @@ describe('routine encryption + database sync', () => {
     })!;
     await settle();
     const exported = await exportLocalData(UID);
-    expect(
-      (exported.routineItems as { name: string }[])[0].name,
-    ).toBe('Export tablet');
+    expect((exported.routineItems as { name: string }[])[0].name).toBe(
+      'Export tablet',
+    );
 
     // Import an older copy + a new row: newer local wins, new row syncs.
     await importLocalData(UID, {
@@ -324,7 +365,9 @@ describe('routine encryption + database sync', () => {
       ],
     });
     await settle();
-    const names = readRoutineItems(UID).map((i) => i.name).sort();
+    const names = readRoutineItems(UID)
+      .map((i) => i.name)
+      .sort();
     expect(names).toEqual(['Export tablet', 'Imported tablet']);
     expect(cloudItems()).toHaveLength(2);
     const raw = localStorage.getItem(routineItemsStorageKey(UID)) ?? '';

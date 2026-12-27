@@ -6,6 +6,9 @@ import {
   EmailAuthProvider,
   GithubAuthProvider,
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  setPersistence,
   deleteUser,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -29,17 +32,43 @@ import {
   type ReactNode,
 } from 'react';
 import { auth } from '../lib/firebase';
-import { activateDataScope, clearLocalData } from '../lib/dataStores';
+import {
+  persistenceForRememberMe,
+  writeAuthPersistenceChoice,
+} from '../lib/authPersistence';
+import {
+  activateDataScope,
+  clearLocalData,
+  localOnlyStoresPresent,
+} from '../lib/dataStores';
+
+export interface SignInOptions {
+  /**
+   * Remember-me choice: true (default) keeps the session on this
+   * device (LOCAL persistence); false is the shared-device choice —
+   * session-only persistence, signed out when the tab/browser closes.
+   */
+  rememberMe?: boolean;
+}
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   authError: string | null;
-  signUp: (email: string, password: string, nickname: string) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
-  signInWithGithub: () => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signInWithGithubRedirect: () => Promise<void>;
+  signUp: (
+    email: string,
+    password: string,
+    nickname: string,
+    opts?: SignInOptions,
+  ) => Promise<void>;
+  signIn: (
+    email: string,
+    password: string,
+    opts?: SignInOptions,
+  ) => Promise<void>;
+  signInWithGithub: (opts?: SignInOptions) => Promise<void>;
+  signInWithGoogle: (opts?: SignInOptions) => Promise<void>;
+  signInWithGithubRedirect: (opts?: SignInOptions) => Promise<void>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
   logOut: () => Promise<void>;
@@ -296,12 +325,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /**
+   * Apply the remember-me choice before a sign-in attempt. Defaults
+   * to LOCAL (the previous silent Firebase default, now explicit);
+   * SESSION is the shared-device choice. A persistence failure never
+   * blocks sign-in itself — and never blocks guest Panic Mode, which
+   * needs no session at all.
+   */
+  const applyPersistence = async (opts?: SignInOptions) => {
+    const choice = persistenceForRememberMe(opts?.rememberMe !== false);
+    writeAuthPersistenceChoice(choice);
+    try {
+      await setPersistence(
+        auth,
+        choice === 'session'
+          ? browserSessionPersistence
+          : browserLocalPersistence,
+      );
+    } catch {
+      /* keep signing in with whatever persistence Firebase has */
+    }
+  };
+
   const value: AuthContextValue = {
     user,
     loading,
     authError,
-    signUp: (email, password, nickname) =>
+    signUp: (email, password, nickname, opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
         const userCredential = await createUserWithEmailAndPassword(
           auth,
           email,
@@ -326,10 +378,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileVersion((version) => version + 1);
         return userCredential;
       }),
-    signIn: (email, password) =>
-      wrap(() => signInWithEmailAndPassword(auth, email, password)),
-    signInWithGithub: () =>
+    signIn: (email, password, opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
+        return signInWithEmailAndPassword(auth, email, password);
+      }),
+    signInWithGithub: (opts) =>
+      wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
@@ -339,16 +395,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileVersion((version) => version + 1);
         return result;
       }),
-    signInWithGoogle: () =>
+    signInWithGoogle: (opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         // Redirect (like GitHub): popup flow fails with auth/internal-error
         // under the site CSP/COOP headers; getRedirectResult handles return.
         await signInWithRedirect(auth, provider);
       }),
-    signInWithGithubRedirect: () =>
+    signInWithGithubRedirect: (opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
@@ -374,6 +432,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logOut: () =>
       wrap(async () => {
         const uid = auth.currentUser?.uid ?? null;
+        // Device-only data (drama reflections, journal draft,
+        // learning progress, toolbox, chat prefs) never syncs and
+        // sign-out clears it: warn first instead of silently
+        // destroying it. Cancelling keeps the user signed in.
+        if (uid && localOnlyStoresPresent(uid).length > 0) {
+          const { confirmDialog } = await import('../components/ui');
+          const ok = await confirmDialog(
+            authTr(
+              'Some things live only on this device and do not sync: drama reflections, a journal draft, learning progress, toolbox pins and chat choices. Signing out removes them from this device. Export a backup in Settings first if you want to keep them. Sign out anyway?',
+              'কিছু জিনিস শুধু এই ডিভাইসেই আছে এবং সিঙ্ক হয় না: ড্রামা রিফ্লেকশন, জার্নালের খসড়া, শেখার অগ্রগতি, টুলবক্স পিন ও চ্যাটের পছন্দ। সাইন আউট করলে এগুলো এই ডিভাইস থেকে মুছে যাবে। রাখতে চাইলে আগে সেটিংস থেকে ব্যাকআপ রপ্তানি করুন। তবুও সাইন আউট করবেন?',
+            ),
+            authTr('Sign out', 'সাইন আউট করুন'),
+          );
+          if (!ok) return;
+        }
         await signOut(auth);
         // Clear this account's local data and memory caches so the
         // next person on a shared device sees none of it and nothing

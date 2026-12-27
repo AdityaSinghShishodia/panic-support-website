@@ -1,12 +1,14 @@
 # Design note (#122): reliable emergency email alerts
 
-Status: **PROPOSED — not agreed, not implemented.** No paid service, secret, or
-sender identity in this document is approved. Maintainer must fill §7 before code.
+Status: **SUPERSEDED in part** — client-side FormSubmit/EmailJS auto-email
+shipped (2026-12-26); this note remains for a future server-sent option.
+No paid service, secret, or sender identity in this document is approved.
+Maintainer must fill §7 before any server-sent code.
 
 ## 1. Problem and current state
 
-Today the emergency flow prepares a `mailto:` link; the user must review and send
-from their own mail app (`src/components/EmergencyNotification.tsx`). Call,
+When this note was written the emergency flow only prepared a `mailto:` link;
+it now also offers FormSubmit/EmailJS auto-email (see README). Call,
 WhatsApp, SMS, share, and copy already work and **remain the fallback forever**.
 This note covers only adding optional server-sent email for signed-in users who
 saved trusted contacts and explicitly confirm each send.

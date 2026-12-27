@@ -80,45 +80,97 @@ describe('AIChat transcript and model selector', () => {
     );
   });
 
-  it('has one model selector: pills only, no duplicate dropdown', () => {
+  it('has one model selector: a single compact dropdown, no pill row', () => {
     render(<AIChat onSettings={() => undefined} />);
 
-    expect(screen.queryByRole('combobox')).toBeNull();
-    const group = screen.getByRole('group', {
+    const select = screen.getByRole('combobox', {
       name: 'Choose keyless AI model',
     });
-    const pills = within(group).getAllByRole('button');
-    const labels = pills.map((p) => p.textContent);
+    // Exactly one selector in the whole chat.
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    const labels = within(select)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
     expect(labels).toContain('Gemma 4 31B');
     expect(labels).toContain('Reasoning (Pollinations)');
     expect(labels).toContain('Offline CBT Guide');
 
-    // Exactly one pill is marked selected, and tapping another moves it.
-    expect(
-      pills.filter((p) => p.getAttribute('aria-pressed') === 'true'),
-    ).toHaveLength(1);
-    const offline = within(group).getByRole('button', {
-      name: 'Offline CBT Guide',
-    });
-    fireEvent.click(offline);
-    expect(offline).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(select, { target: { value: 'local:cbt-coach' } });
+    expect(select).toHaveValue('local:cbt-coach');
     expect(localStorage.getItem('psw_keyless_model')).toBe('local:cbt-coach');
   });
 
-  it('makes the conversation, support rail and open prompt drawer keyboard focusable', () => {
+  it('collapses privacy/guest/model info behind one Info tap', () => {
+    render(<AIChat onSettings={() => undefined} />);
+    // Collapsed by default: no always-open privacy card.
+    expect(screen.queryByText(/external AI provider/)).toBeNull();
+    const info = screen.getByRole('button', { name: 'Info' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(info);
+    expect(info).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/external AI provider/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/automatically\s+tries the other keyless models/),
+    ).toBeInTheDocument();
+    fireEvent.click(info);
+    expect(screen.queryByText(/external AI provider/)).toBeNull();
+  });
+
+  it('has one visible title, icon Clear, and 44px chat controls', () => {
+    vi.stubGlobal('speechSynthesis', {
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      getVoices: () => [],
+    });
+    collection.items = [
+      { id: 'u', role: 'user', content: 'help', createdAt: 1 },
+      { id: 'a', role: 'assistant', content: 'Reply.', createdAt: 2 },
+    ];
+    render(<AIChat onSettings={() => undefined} />);
+    // The app header owns the visible "Chat" title; the screen h1 is
+    // screen-reader only, so there is no duplicate visible heading.
+    const h1 = screen.getByRole('heading', {
+      level: 1,
+      name: 'Reflection chat',
+    });
+    expect(h1).toHaveClass('sr-only');
+    for (const name of ['Info', 'Prompts', 'Send']) {
+      const btn = screen.getByRole('button', { name });
+      expect(btn.className).toMatch(/h-11|min-h-11/);
+    }
+    for (const name of ['Listen to this reply', 'Copy', 'Regenerate']) {
+      const btn = screen.getByRole('button', { name });
+      expect(btn.className).toContain('min-h-11');
+      expect(btn.className).not.toMatch(/min-h-(9|10)(?!\d)/);
+    }
+    expect(
+      screen.getByRole('combobox', { name: 'Choose keyless AI model' })
+        .className,
+    ).toContain('min-h-11');
+    // Clear is 2 taps away inside Info (keeps the toolbar one row).
+    expect(screen.queryByRole('button', { name: /Clear/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+    expect(
+      screen.getByRole('button', { name: 'Clear chat history' }).className,
+    ).toContain('min-h-11');
+  });
+
+  it('keeps the conversation keyboard focusable without extra tab stops', () => {
     render(<AIChat onSettings={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Prompts' }));
 
+    const transcript = screen.getByRole('region', { name: 'Conversation' });
+    expect(transcript).toHaveAttribute('tabindex', '0');
+    transcript.focus();
+    expect(transcript).toHaveFocus();
+    // Rail and prompt drawer are labelled but not redundant tab stops.
     for (const area of [
-      screen.getByRole('region', { name: 'Conversation' }),
       screen.getByRole('complementary', {
         name: 'Quick support and starter prompts',
       }),
       screen.getByRole('region', { name: 'Quick prompts' }),
     ]) {
-      expect(area).toHaveAttribute('tabindex', '0');
-      area.focus();
-      expect(area).toHaveFocus();
+      expect(area).not.toHaveAttribute('tabindex');
     }
   });
 
@@ -144,7 +196,7 @@ describe('AIChat transcript and model selector', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps the provider toggle and Info working without the dropdown', () => {
+  it('keeps the provider toggle and Info working with the single selector', () => {
     render(<AIChat onSettings={() => undefined} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Info' }));
@@ -154,7 +206,7 @@ describe('AIChat transcript and model selector', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'My API key' }));
     expect(
-      screen.queryByRole('group', { name: 'Choose keyless AI model' }),
+      screen.queryByRole('combobox', { name: 'Choose keyless AI model' }),
     ).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Keyless AI' }),
@@ -162,14 +214,33 @@ describe('AIChat transcript and model selector', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Keyless AI' }));
     expect(
-      screen.getByRole('group', { name: 'Choose keyless AI model' }),
+      screen.getByRole('combobox', { name: 'Choose keyless AI model' }),
     ).toBeInTheDocument();
   });
+  it('renders only the latest 100 messages until Show earlier is tapped', () => {
+    collection.items = Array.from({ length: 150 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? 'assistant' : 'user',
+      content: `message ${i}`,
+      createdAt: i + 1,
+    }));
+    render(<AIChat onSettings={() => undefined} />);
+    expect(screen.queryByText('message 0')).toBeNull();
+    expect(screen.getByText('message 149')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Show earlier messages \(50 more\)/ }),
+    );
+    expect(screen.getByText('message 0')).toBeInTheDocument();
+  });
+
   it('keeps the reply visible with a retry when saving fails', async () => {
     vi.mocked(addItem).mockClear();
     vi.mocked(addItem).mockRejectedValueOnce(new Error('offline'));
     const { container } = render(<AIChat onSettings={() => undefined} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Offline CBT Guide' }));
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Choose keyless AI model' }),
+      { target: { value: 'local:cbt-coach' } },
+    );
     fireEvent.change(screen.getByLabelText('Chat message'), {
       target: { value: 'my heart is racing' },
     });

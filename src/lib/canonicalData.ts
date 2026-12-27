@@ -216,9 +216,27 @@ export const clampIntensity = (v: number): number =>
  */
 export type EpisodeSyncAction =
   | { kind: 'upsert'; id: string; episode: CanonicalEpisode }
-  | { kind: 'delete'; id: string }
-  | { kind: 'unlink'; id: string; episode: CanonicalEpisode }
+  | {
+      kind: 'delete';
+      id: string;
+      /** Hidden duplicates (checkin_{date} shadowed by a manual linked
+       *  record) that must go too, or the deleted panic resurrects. */
+      alsoDelete?: string[];
+      alsoUnlink?: { id: string; episode: CanonicalEpisode }[];
+    }
+  | {
+      kind: 'unlink';
+      id: string;
+      episode: CanonicalEpisode;
+      alsoDelete?: string[];
+      alsoUnlink?: { id: string; episode: CanonicalEpisode }[];
+    }
   | { kind: 'none' };
+
+const unlinkFields = (e: EpisodeWithId, now: number): CanonicalEpisode => {
+  const { linkedCheckinDate: _l, checkinPanic: _c, id: _id, ...fields } = e;
+  return { ...fields, updatedAt: now };
+};
 
 export function planEpisodeSync(
   checkin: DailyCheckIn,
@@ -258,19 +276,59 @@ export function planEpisodeSync(
     };
   }
   if (!linked) return { kind: 'none' };
+  // Every record linked to this date, including the hidden
+  // checkin_{date} duplicate dedupeEpisodes shadows behind a manual
+  // linked record: acting on only the visible one lets the hidden
+  // copy become the linked episode again after delete/unlink.
+  const allLinked = asList(episodes).filter(
+    (e) =>
+      e.id !== linked.id &&
+      (e.linkedCheckinDate === checkin.date ||
+        e.id === checkinEpisodeId(checkin.date)),
+  );
+  const alsoDelete = allLinked
+    .filter(
+      (e) => e.source === 'checkin' || e.id === checkinEpisodeId(checkin.date),
+    )
+    .map((e) => e.id);
+  const alsoUnlink = allLinked
+    .filter((e) => !alsoDelete.includes(e.id))
+    .map((e) => ({ id: e.id, episode: unlinkFields(e, now) }));
+  const extras = {
+    ...(alsoDelete.length ? { alsoDelete } : {}),
+    ...(alsoUnlink.length ? { alsoUnlink } : {}),
+  };
   if (
     linked.source === 'checkin' ||
     linked.id === checkinEpisodeId(checkin.date)
   ) {
-    return { kind: 'delete', id: linked.id };
+    return { kind: 'delete', id: linked.id, ...extras };
   }
-  const { linkedCheckinDate: _l, checkinPanic: _c, ...rest } = linked;
-  const { id: _id, ...fields } = rest;
   return {
     kind: 'unlink',
     id: linked.id,
-    episode: { ...fields, updatedAt: now },
+    episode: unlinkFields(linked, now),
+    ...extras,
   };
+}
+
+/**
+ * Second-device wipe guard: local check-ins last touched at/before a
+ * delete-all wipe (settings/dataTombstones.wipedAt) that are no
+ * longer in the cloud were deleted by that wipe — a stale device
+ * must drop them, not merge/re-upload them. Rows still in the cloud
+ * (recreated or re-imported after the wipe) and rows edited after
+ * the wipe are kept.
+ */
+export function dropPreWipeCheckins(
+  local: readonly DailyCheckIn[],
+  cloudDates: ReadonlySet<string>,
+  wipedAt: number,
+): DailyCheckIn[] {
+  if (!wipedAt || wipedAt <= 0) return [...local];
+  return asList(local).filter(
+    (c) => cloudDates.has(c.date) || (c.updatedAt ?? 0) > wipedAt,
+  );
 }
 
 /**
@@ -705,10 +763,14 @@ export function planMigration(input: {
     }
 
     const sleep = sleepByDate.get(checkin.date);
-    if (!sleep) {
-      // Only migrate sleep the user actually recorded: a check-in
-      // that exists is a recorded day, so its sleepHours is real
-      // (unlike the blank-draft default, which is never saved alone).
+    // Untouched-default signature: the blank draft's 7h with no
+    // quality was never recorded sleep (save() deliberately does not
+    // fabricate a log from it), so migration must not either. A real
+    // 7h entry carries a quality or differs from the default; the
+    // embedded check-in value still shows in the report either way.
+    const sleepIsUntouchedDefault =
+      checkin.sleepHours === 7 && !checkin.sleepQuality;
+    if (!sleep && !sleepIsUntouchedDefault) {
       writes.push({
         collection: 'sleepLogs',
         id: sleepLogId(checkin.date),
@@ -718,8 +780,9 @@ export function planMigration(input: {
         ) as unknown as Record<string, unknown>,
       });
     } else if (
-      sleep.hours !== checkin.sleepHours ||
-      (checkin.sleepQuality && sleep.quality !== checkin.sleepQuality)
+      sleep &&
+      (sleep.hours !== checkin.sleepHours ||
+        (checkin.sleepQuality && sleep.quality !== checkin.sleepQuality))
     ) {
       if ((checkin.updatedAt ?? 0) >= stamp(sleep)) {
         if (
