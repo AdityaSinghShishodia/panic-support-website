@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+          run: npm run lint
+
       # Separate typecheck step: fails fast with a clear log line on type
       # errors, before the bundler runs. tsconfig already sets noEmit.
       - name: Typecheck
