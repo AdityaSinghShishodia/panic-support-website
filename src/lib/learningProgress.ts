@@ -218,6 +218,24 @@ export function markSectionRead(
   };
 }
 
+/** Remember where the reader stopped, so reopening resumes that chapter. */
+export function setLastSection(
+  progress: LearningProgress,
+  docId: string,
+  sectionId: string,
+  now = Date.now(),
+): LearningProgress {
+  const doc = progress.docs[docId] ?? emptyDoc(now);
+  if (doc.lastSectionId === sectionId) return progress;
+  return {
+    ...progress,
+    docs: {
+      ...progress.docs,
+      [docId]: { ...doc, lastSectionId: sectionId, updatedAt: now },
+    },
+  };
+}
+
 export function recordMcqResult(
   progress: LearningProgress,
   docId: string,

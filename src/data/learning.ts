@@ -458,6 +458,12 @@ export function articleToReaderDocument(
     a.date ? `Published: ${a.date}` : '',
     a.isPreprint ? 'Preprint — not yet peer reviewed.' : '',
   ].filter(Boolean);
+  const detailLinesBn = [
+    a.authors ? `লেখক: ${a.authors}` : '',
+    a.journal ? `জার্নাল: ${a.journal}` : '',
+    a.date ? `প্রকাশিত: ${a.date}` : '',
+    a.isPreprint ? 'প্রিপ্রিন্ট — এখনও পিয়ার রিভিউ হয়নি।' : '',
+  ].filter(Boolean);
   const usable = (s: string) => s.length >= 40 && s.length <= 260;
   const otherSentences = otherAbstracts
     .filter((x): x is string => Boolean(x))
@@ -493,7 +499,7 @@ export function articleToReaderDocument(
               titleEn: 'About this article',
               titleBn: 'এই প্রবন্ধ সম্পর্কে',
               paragraphsEn: detailLines,
-              paragraphsBn: [],
+              paragraphsBn: detailLinesBn,
             } satisfies ReaderSection,
           ]
         : []),

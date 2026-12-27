@@ -34,6 +34,7 @@ import {
   markSectionRead,
   recordMcqResult,
   saveLearningProgress,
+  setLastSection,
   stepFontScale,
   subscribeLearningProgress,
   type LearningProgress,
@@ -48,6 +49,8 @@ import {
   SectionTitle,
 } from './ui';
 import { IconCheck, IconClose, IconSpark } from './icons';
+import LearningAudio, { type LearningAudioHandle } from './LearningAudio';
+import LearningDiagram from './LearningDiagram';
 
 type AiKind = LearningAiKind;
 
@@ -60,33 +63,29 @@ export default function ArticleReader({
   onBack: () => void;
   footer?: ReactNode;
 }) {
-  const { tr, language } = useLanguage();
-  // Remembered reading language (historical key from the library summary
-  // toggle); falls back to the app language.
-  const [readerLang, setReaderLangState] = useState<ReaderLang>(() => {
-    try {
-      const saved = localStorage.getItem('psw_summary_lang');
-      if (saved === 'bn' || saved === 'en') return saved;
-    } catch {
-      /* storage unavailable */
-    }
-    return language;
-  });
-  const setReaderLang = (lang: ReaderLang) => {
-    setReaderLangState(lang);
-    try {
-      localStorage.setItem('psw_summary_lang', lang);
-    } catch {
-      /* storage unavailable */
-    }
-  };
+  const { tr, language, setLanguage } = useLanguage();
+  // One language model (Abid 2026-12-27): the article follows the app
+  // language. The reader toggle below switches the whole app language,
+  // so header and article can never disagree. The old separate
+  // psw_summary_lang preference is ignored (registry still clears it).
+  const readerLang: ReaderLang = language;
+  const setReaderLang = (lang: ReaderLang) => setLanguage(lang);
   const [progress, setProgress] = useState<LearningProgress>(() =>
     loadLearningProgress(),
   );
+  // One chapter at a time; reopening resumes the last chapter read.
+  const [chapterIndex, setChapterIndex] = useState(() => {
+    const last = loadLearningProgress().docs[doc.id]?.lastSectionId;
+    const found = doc.sections.findIndex((s) => s.id === last);
+    return found >= 0 ? found : 0;
+  });
+  const [resumed] = useState(() => chapterIndex > 0);
   const [query, setQuery] = useState('');
   const [flashKey, setFlashKey] = useState('');
   const sectionRefs = useRef(new Map<string, HTMLElement>());
   const paragraphRefs = useRef(new Map<string, HTMLElement>());
+  const audioRef = useRef<LearningAudioHandle>(null);
+  const [audioKey, setAudioKey] = useState<string | null>(null);
 
   const [aiBusy, setAiBusy] = useState<AiKind | null>(null);
   const [aiStatus, setAiStatus] = useState('');
@@ -127,7 +126,10 @@ export default function ArticleReader({
     setQuestions(null);
     setFinished(false);
     setMcqRound(loadLearningProgress().docs[doc.id]?.mcq.rounds ?? 0);
-  }, [doc.id]);
+    const last = loadLearningProgress().docs[doc.id]?.lastSectionId;
+    const found = doc.sections.findIndex((s) => s.id === last);
+    setChapterIndex(found >= 0 ? found : 0);
+  }, [doc.id, doc.sections]);
 
   const updateProgress = (fn: (p: LearningProgress) => LearningProgress) => {
     const next = fn(loadLearningProgress());
@@ -145,30 +147,62 @@ export default function ArticleReader({
     doc.id,
     doc.sections.map((s) => s.id),
   );
-  const matches = useMemo(() => searchReaderDocument(doc, query), [doc, query]);
+  const safeChapterIndex = Math.min(
+    Math.max(chapterIndex, 0),
+    Math.max(doc.sections.length - 1, 0),
+  );
+  const currentSection = doc.sections[safeChapterIndex];
+  const matches = useMemo(
+    () => searchReaderDocument(doc, query).filter((m) => m.lang === readerLang),
+    [doc, query, readerLang],
+  );
   const banglaMissingSomewhere =
     readerLang === 'bn' &&
     doc.sections.some((s) => s.paragraphsBn.length === 0);
+
+  const goToChapter = (index: number) => {
+    const next = Math.min(Math.max(index, 0), doc.sections.length - 1);
+    setChapterIndex(next);
+    const section = doc.sections[next];
+    if (section) {
+      updateProgress((p) => setLastSection(p, doc.id, section.id));
+      window.setTimeout(
+        () =>
+          sectionRefs.current
+            .get(section.id)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        60,
+      );
+    }
+  };
 
   const jumpTo = (
     sectionId: string,
     paragraphIndex = -1,
     lang: ReaderLang = readerLang,
   ) => {
+    const index = doc.sections.findIndex((s) => s.id === sectionId);
+    if (index >= 0 && index !== safeChapterIndex) setChapterIndex(index);
     const key = `${sectionId}:${lang}:${paragraphIndex}`;
-    const target =
-      paragraphIndex >= 0
-        ? (paragraphRefs.current.get(key) ?? sectionRefs.current.get(sectionId))
-        : sectionRefs.current.get(sectionId);
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.setTimeout(
+      () => {
+        const target =
+          paragraphIndex >= 0
+            ? (paragraphRefs.current.get(key) ??
+              sectionRefs.current.get(sectionId))
+            : sectionRefs.current.get(sectionId);
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      index !== safeChapterIndex ? 80 : 0,
+    );
     setFlashKey(key);
     window.setTimeout(() => setFlashKey(''), 1600);
   };
 
   /* ------------------------------ AI ------------------------------ */
 
-  const offlineExtract = (): string => {
-    const first = doc.sections[0];
+  const offlineExtract = (section = doc.sections[0]): string => {
+    const first = section;
     const body =
       readerLang === 'bn' && first.paragraphsBn.length
         ? first.paragraphsBn
@@ -176,13 +210,16 @@ export default function ArticleReader({
     return body.slice(0, 2).join('\n\n');
   };
 
-  const runAi = async (kind: AiKind) => {
+  const runAi = async (kind: AiKind, chapter?: (typeof doc.sections)[number]) => {
     if (aiBusy) return;
     setAiError('');
     setAiResult(null);
     setAiPartial('');
     setLastAiKind(kind);
-    const targetLang: ReaderLang = readerLang === 'bn' ? 'en' : 'bn';
+    // Translate INTO the language being read (Abid 2026-12-27): a Bangla
+    // reader with English sections gets Bangla, not more English.
+    const targetLang: ReaderLang = readerLang;
+    const sourceLang: ReaderLang = readerLang === 'bn' ? 'en' : 'bn';
     const outputLang: ReaderLang = kind === 'summary' ? readerLang : targetLang;
 
     const showOffline = (reason: 'unavailable' | 'deadline') => {
@@ -201,7 +238,7 @@ export default function ArticleReader({
           title: tr('Opening of the text', 'লেখাটির শুরু'),
           badge: tr('Offline extract — not AI', 'অফলাইন অংশ — AI নয়'),
           isAi: false,
-          text: offlineExtract(),
+          text: offlineExtract(chapter),
           note: `${offlineMessage} ${tr(
             'Showing the opening of the text itself instead.',
             'এর বদলে লেখাটির শুরুর অংশ দেখানো হচ্ছে।',
@@ -253,7 +290,12 @@ export default function ArticleReader({
       const result = await runLearningAi({
         kind,
         outputLang,
-        sourceText: readerPlainText(doc, readerLang),
+        sourceText: chapter
+          ? `${readerLang === 'bn' ? chapter.titleBn : chapter.titleEn}\n\n${(readerLang === 'bn' && chapter.paragraphsBn.length
+              ? chapter.paragraphsBn
+              : chapter.paragraphsEn
+            ).join('\n\n')}`
+          : readerPlainText(doc, kind === 'translate' ? sourceLang : readerLang),
         signal: controller.signal,
         onStatus: (status) => {
           if (status.phase === 'switching') {
@@ -308,7 +350,9 @@ export default function ArticleReader({
       setAiResult({
         title:
           kind === 'summary'
-            ? tr('AI summary', 'AI সংক্ষেপ')
+            ? chapter
+              ? tr('AI summary of this chapter', 'এই অধ্যায়ের AI সংক্ষেপ')
+              : tr('AI summary', 'AI সংক্ষেপ')
             : targetLang === 'bn'
               ? tr('AI translation to Bangla', 'বাংলায় AI অনুবাদ')
               : tr('AI translation to English', 'ইংরেজিতে AI অনুবাদ'),
@@ -389,9 +433,11 @@ export default function ArticleReader({
           else paragraphRefs.current.delete(key);
         }}
         lang={lang === 'bn' ? 'bn' : undefined}
-        className={`scroll-mt-24 max-w-[68ch] rounded-xl px-2 py-1 -mx-2 text-mist-100 transition-colors ${
+        title={tr('Tap to listen from here', 'এখান থেকে শুনতে ট্যাপ করুন')}
+        onClick={() => audioRef.current?.startAt(sectionId, index)}
+        className={`scroll-mt-24 max-w-[68ch] cursor-pointer rounded-xl px-2 py-1 -mx-2 text-mist-100 transition-colors ${
           lang === 'bn' ? 'font-bengali' : ''
-        } ${flashKey === key ? 'bg-glow-500/25 ring-1 ring-glow-400/60' : ''}`}
+        } ${flashKey === key || audioKey === key ? 'bg-glow-500/25 ring-1 ring-glow-400/60' : ''}`}
         style={{ fontSize: `${16 * progress.fontScale}px`, lineHeight: 1.8 }}
       >
         {highlightSegments(paragraph, query).map((segment, i) =>
@@ -464,7 +510,10 @@ export default function ArticleReader({
             {tr('Reading progress', 'পড়ার অগ্রগতি')}
           </h2>
           <span className="text-sm font-semibold text-glow-300">
-            {tr(`${percent}% of sections read`, `${percent}% অংশ পড়া হয়েছে`)}
+            {tr(
+              `Chapter ${safeChapterIndex + 1} of ${doc.sections.length} · ${percent}% read`,
+              `অধ্যায় ${safeChapterIndex + 1} / ${doc.sections.length} · ${percent}% পড়া হয়েছে`,
+            )}
           </span>
         </div>
         <div
@@ -568,7 +617,7 @@ export default function ArticleReader({
         <div className="flex flex-wrap items-center gap-3">
           <div
             role="group"
-            aria-label={tr('Reading language', 'পড়ার ভাষা')}
+            aria-label={tr('Language — app and article', 'ভাষা — অ্যাপ ও প্রবন্ধ')}
             className="flex rounded-full border border-night-600/60 p-0.5 text-[13px] font-medium"
           >
             <button
@@ -615,6 +664,12 @@ export default function ArticleReader({
             </button>
           </div>
         </div>
+        <p className="text-[13px] leading-relaxed text-mist-500">
+          {tr(
+            'One language for the whole app and this article — changing it here changes everywhere.',
+            'পুরো অ্যাপ আর এই প্রবন্ধের জন্য একটাই ভাষা — এখানে বদলালে সব জায়গায় বদলে যাবে।',
+          )}
+        </p>
         {banglaMissingSomewhere && (
           <p className="text-[13px] leading-relaxed text-mist-500">
             {tr(
@@ -625,15 +680,41 @@ export default function ArticleReader({
         )}
       </div>
 
-      {/* Contents */}
+      <LearningAudio
+        ref={audioRef}
+        doc={doc}
+        readerLang={readerLang}
+        onCurrentChange={(key) => {
+          setAudioKey(key);
+          // Keep the visible chapter in step with the audio queue.
+          if (key) {
+            const sectionId = key.split(':')[0];
+            const index = doc.sections.findIndex((s) => s.id === sectionId);
+            if (index >= 0 && index !== safeChapterIndex) {
+              setChapterIndex(index);
+              updateProgress((p) => setLastSection(p, doc.id, sectionId));
+            }
+          }
+        }}
+      />
+
+      {/* Chapters */}
       <SectionTitle
         sub={tr(
-          'Tap a section to jump straight to it.',
-          'কোনো অংশে সরাসরি যেতে সেটিতে ট্যাপ করুন।',
+          'Read one chapter at a time. Tap a chapter to open it — where you stop is remembered.',
+          'একবারে একটি অধ্যায় পড়ুন। খুলতে অধ্যায়ে ট্যাপ করুন — যেখানে থামবেন তা মনে থাকবে।',
         )}
       >
-        {tr('Contents', 'সূচিপত্র')}
+        {tr('Chapters', 'অধ্যায়সমূহ')}
       </SectionTitle>
+      {resumed && (
+        <p className="mb-3 text-sm font-medium text-mist-300" aria-live="polite">
+          {tr(
+            `Welcome back — reopened at chapter ${safeChapterIndex + 1}.`,
+            `আবার স্বাগতম — অধ্যায় ${safeChapterIndex + 1} থেকে খোলা হয়েছে।`,
+          )}
+        </p>
+      )}
       <Card className="mb-8">
         <ol className="space-y-1">
           {doc.sections.map((section, i) => (
@@ -643,15 +724,24 @@ export default function ArticleReader({
             >
               <button
                 type="button"
-                onClick={() => jumpTo(section.id)}
+                aria-current={i === safeChapterIndex ? 'true' : undefined}
+                onClick={() => goToChapter(i)}
                 className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1 text-left text-[15px] font-medium text-mist-100 underline decoration-glow-400/0 decoration-2 underline-offset-4 hover:bg-night-850 hover:text-glow-300 hover:decoration-glow-400/60"
               >
                 <span className="min-w-6 font-semibold text-glow-300">{i + 1}.</span>
+                <span className="sr-only">
+                  {tr(`Chapter ${i + 1}: `, `অধ্যায় ${i + 1}: `)}
+                </span>
                 <span className={readerLang === 'bn' ? 'font-bengali' : ''}>
                   {readerLang === 'bn' ? section.titleBn : section.titleEn}
                 </span>
+                {i === safeChapterIndex && (
+                  <span className="ml-auto shrink-0 rounded-full bg-glow-500/20 px-2.5 py-0.5 text-xs font-semibold text-glow-300 ring-1 ring-glow-400/50">
+                    {tr('Now reading', 'এখন পড়ছেন')}
+                  </span>
+                )}
                 {readIds.has(section.id) && (
-                  <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-glow-300">
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-glow-300">
                     <IconCheck className="h-4 w-4" />
                     {tr('Read', 'পড়া হয়েছে')}
                   </span>
@@ -662,8 +752,8 @@ export default function ArticleReader({
         </ol>
       </Card>
 
-      {/* Sections */}
-      {doc.sections.map((section) => {
+      {/* Current chapter */}
+      {currentSection && [currentSection].map((section) => {
         const useBn = readerLang === 'bn' && section.paragraphsBn.length > 0;
         const paragraphs = useBn ? section.paragraphsBn : section.paragraphsEn;
         const isRead = readIds.has(section.id);
@@ -677,18 +767,54 @@ export default function ArticleReader({
             className="mb-8 scroll-mt-24"
             aria-label={readerLang === 'bn' ? section.titleBn : section.titleEn}
           >
+            <p className="border-t-2 border-glow-400/30 pt-5 text-xs font-semibold uppercase tracking-[0.16em] text-glow-300">
+              {tr(
+                `Chapter ${safeChapterIndex + 1} of ${doc.sections.length}`,
+                `অধ্যায় ${safeChapterIndex + 1} / ${doc.sections.length}`,
+              )}
+            </p>
             <h2
-              className={`mb-3 border-t-2 border-glow-400/30 pt-5 font-display text-xl font-semibold leading-snug text-mist-50 ${
+              className={`mb-3 mt-1 font-display text-xl font-semibold leading-snug text-mist-50 ${
                 readerLang === 'bn' ? 'font-bengali' : ''
               }`}
             >
               {readerLang === 'bn' ? section.titleBn : section.titleEn}
             </h2>
+            <LearningDiagram docTitle={doc.title} section={section} lang={readerLang} />
             <div className="space-y-3">
               {paragraphs.map((paragraph, i) =>
                 renderParagraph(section.id, paragraph, i, useBn ? 'bn' : 'en'),
               )}
             </div>
+            <div className="mt-4 rounded-2xl border border-glow-400/40 bg-glow-500/10 px-4 py-3">
+              <p className="mb-2 text-sm font-medium leading-relaxed text-mist-100">
+                {tr(
+                  'Did not understand this chapter? Get a short AI summary of just this chapter.',
+                  'এই অধ্যায়টি বুঝতে পারেননি? শুধু এই অধ্যায়ের ছোট AI সংক্ষেপ নিন।',
+                )}
+              </p>
+              <GhostButton
+                disabled={aiBusy !== null}
+                onClick={() => void runAi('summary', section)}
+              >
+                <span className="inline-flex items-center justify-center gap-2">
+                  <IconSpark className="h-4 w-4" />
+                  {aiBusy === 'summary'
+                    ? tr('Summarising…', 'সংক্ষেপ করা হচ্ছে…')
+                    : tr(
+                        'AI summary of this chapter',
+                        'এই অধ্যায়ের AI সংক্ষেপ',
+                      )}
+                </span>
+              </GhostButton>
+            </div>
+            <button
+              type="button"
+              onClick={() => audioRef.current?.startAt(section.id, -1)}
+              className="mt-3 mr-2 inline-flex min-h-11 items-center gap-2 rounded-full border border-night-600/70 px-4 text-sm font-medium text-mist-100 hover:border-glow-400/60 hover:bg-night-850"
+            >
+              ▶ {tr('Listen to this chapter', 'এই অধ্যায়টি শুনুন')}
+            </button>
             <button
               type="button"
               aria-pressed={isRead}
@@ -706,8 +832,28 @@ export default function ArticleReader({
               {isRead && <IconCheck className="h-4 w-4" />}
               {isRead
                 ? tr('Read — tap to undo', 'পড়া হয়েছে — ফেরাতে ট্যাপ করুন')
-                : tr('Mark section as read', 'অংশটি পড়া হয়েছে বলে চিহ্নিত করুন')}
+                : tr('Mark chapter as read', 'অধ্যায়টি পড়া হয়েছে বলে চিহ্নিত করুন')}
             </button>
+            <nav
+              aria-label={tr('Chapter navigation', 'অধ্যায় নেভিগেশন')}
+              className="mt-5 flex items-center justify-between gap-3"
+            >
+              <GhostButton
+                disabled={safeChapterIndex === 0}
+                onClick={() => goToChapter(safeChapterIndex - 1)}
+              >
+                {tr('← Previous chapter', '← আগের অধ্যায়')}
+              </GhostButton>
+              <span className="text-sm font-semibold text-mist-300" aria-live="polite">
+                {safeChapterIndex + 1} / {doc.sections.length}
+              </span>
+              <PrimaryButton
+                disabled={safeChapterIndex >= doc.sections.length - 1}
+                onClick={() => goToChapter(safeChapterIndex + 1)}
+              >
+                {tr('Next chapter →', 'পরের অধ্যায় →')}
+              </PrimaryButton>
+            </nav>
           </section>
         );
       })}
@@ -756,8 +902,8 @@ export default function ArticleReader({
             {aiBusy === 'translate'
               ? tr('Translating…', 'অনুবাদ করা হচ্ছে…')
               : readerLang === 'bn'
-                ? tr('AI translate to English', 'AI দিয়ে ইংরেজিতে অনুবাদ')
-                : tr('AI translate to Bangla', 'AI দিয়ে বাংলায় অনুবাদ')}
+                ? tr('AI translate to Bangla', 'AI দিয়ে বাংলায় অনুবাদ')
+                : tr('AI translate to English', 'AI দিয়ে ইংরেজিতে অনুবাদ')}
           </GhostButton>
         </div>
         {aiBusy && (

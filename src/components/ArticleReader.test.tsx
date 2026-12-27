@@ -4,6 +4,11 @@ import ArticleReader from './ArticleReader';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { ReaderDocument } from '../data/learning';
 import { resetKeylessHealth } from '../lib/keylessAutoRoute';
+import {
+  emptyLearningProgress,
+  saveLearningProgress,
+  setLastSection,
+} from '../lib/learningProgress';
 
 vi.mock('../hooks/useSyncedSettings', () => ({
   getStoredKey: () => '',
@@ -98,7 +103,7 @@ describe('ArticleReader clarity', () => {
     expect(link.className).toContain('text-mist-100');
     expect(link.className).not.toContain('mist-200');
     expect(
-      screen.getByText('Tap a section to jump straight to it.'),
+      screen.getByText(/Read one chapter at a time/),
     ).toBeTruthy();
   });
 
@@ -130,6 +135,21 @@ describe('ArticleReader clarity', () => {
     expect(screen.getByText('✓ Correct answer')).toBeTruthy();
     expect(screen.getByText(/Not quite/)).toBeTruthy();
     expect(screen.getByText(/From the text:/)).toBeTruthy();
+  });
+});
+
+describe('ArticleReader one language model', () => {
+  it('article follows app language, ignoring stale separate reader preference', () => {
+    localStorage.setItem('psw_language', 'bn');
+    localStorage.setItem('psw_summary_lang', 'en');
+    renderReader();
+    expect(screen.getByText('অধ্যায়সমূহ')).toBeTruthy();
+    expect(screen.queryByText('Chapters')).toBeNull();
+    expect(screen.getAllByText('প্যানিক কেমন লাগে').length).toBeGreaterThan(0);
+    // Switching in the reader switches the whole app language too.
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByText('Chapters')).toBeTruthy();
+    expect(localStorage.getItem('psw_language')).toBe('en');
   });
 });
 
@@ -165,5 +185,48 @@ describe('ArticleReader AI help', () => {
     expect(screen.getByRole('button', { name: 'Try AI again' })).toBeTruthy();
     // Every keyless model was tried before giving up.
     expect(fetchFn.mock.calls.length).toBe(5);
+  });
+});
+
+describe('ArticleReader chapters', () => {
+  it('shows one chapter at a time with diagram and prev/next', () => {
+    renderReader();
+    expect(screen.getAllByText(/Chapter 1 of 2/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: /panic cycle/i })).toBeTruthy();
+    expect(
+      screen.queryByText('Slow breathing can help the body settle again.'),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Next chapter/ }));
+    expect(screen.getAllByText(/Chapter 2 of 2/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText('Slow breathing can help the body settle again.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Previous chapter/ }));
+    expect(screen.getAllByText(/Chapter 1 of 2/).length).toBeGreaterThan(0);
+  });
+
+  it('resumes at the last chapter read', () => {
+    saveLearningProgress(
+      setLastSection(emptyLearningProgress(), doc.id, 'calm'),
+    );
+    renderReader();
+    expect(screen.getAllByText(/Chapter 2 of 2/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Welcome back/)).toBeTruthy();
+  });
+
+  it('chapter AI summary sends only this chapter', async () => {
+    const fetchFn = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(async () => sseResponse('Chapter summary.'));
+    vi.stubGlobal('fetch', fetchFn);
+    renderReader();
+    fireEvent.click(
+      screen.getByRole('button', { name: /AI summary of this chapter/ }),
+    );
+    expect(await screen.findByText('Chapter summary.')).toBeTruthy();
+    const body = JSON.parse(String(fetchFn.mock.calls[0][1]?.body));
+    const sent = JSON.stringify(body);
+    expect(sent).toContain('What panic feels like');
+    expect(sent).not.toContain('Slow breathing can help');
   });
 });

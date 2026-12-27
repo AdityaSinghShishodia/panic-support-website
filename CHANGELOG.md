@@ -8,6 +8,13 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-27: Learning reader overhaul — one language model (article follows
+  app language, no conflicting toggles; AI translate now translates into the
+  language being read), one chapter at a time with resume, progress and
+  EN/BN SVG diagrams, per-chapter AI summary, and Listen audio for every
+  article (Bangla mode = bn-BD voice, English = en voice) with the article
+  text as a synced transcript and honest no-Bangla-voice fallback.
+
 - 2026-12-27: Medicine & routine reminders (#358): medicine/exercise/breathing
   reminders with a taken/skipped log and calendar export. Signed-in reminders
   sync to the account database (`routineItems`/`routineLog`, owner-only;
