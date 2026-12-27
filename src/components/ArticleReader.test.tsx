@@ -192,7 +192,10 @@ describe('ArticleReader chapters', () => {
   it('shows one chapter at a time with diagram and prev/next', () => {
     renderReader();
     expect(screen.getAllByText(/Chapter 1 of 2/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('img', { name: /panic cycle/i })).toBeTruthy();
+    // Chapter-specific flowchart diagram carries this chapter's key ideas.
+    expect(
+      screen.getByRole('img', { name: /Key ideas: What panic feels like/i }),
+    ).toBeTruthy();
     expect(
       screen.queryByText('Slow breathing can help the body settle again.'),
     ).toBeNull();
