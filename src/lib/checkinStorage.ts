@@ -146,7 +146,7 @@ async function encryptCheckIns(entries: DailyCheckIn[]): Promise<string> {
   });
 }
 
-async function decryptCheckIns(raw: string): Promise<DailyCheckIn[]> {
+export async function decryptCheckIns(raw: string): Promise<DailyCheckIn[]> {
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
   if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
     throw new Error('unrecognised check-in cache format');

@@ -228,7 +228,7 @@ async function encryptMessages(meta: MessagesMeta): Promise<string> {
   });
 }
 
-async function decryptMessages(raw: string): Promise<MessagesMeta> {
+export async function decryptMessages(raw: string): Promise<MessagesMeta> {
   const empty: MessagesMeta = { messages: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
   if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;

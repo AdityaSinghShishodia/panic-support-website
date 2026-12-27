@@ -226,7 +226,7 @@ async function encryptContacts(meta: ContactsMeta): Promise<string> {
   });
 }
 
-async function decryptContacts(raw: string): Promise<ContactsMeta> {
+export async function decryptContacts(raw: string): Promise<ContactsMeta> {
   const empty: ContactsMeta = { contacts: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
   if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;

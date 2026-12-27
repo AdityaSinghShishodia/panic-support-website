@@ -310,6 +310,18 @@ describe('validateBackup', () => {
     expect(v.firestore.moodLogs).toHaveLength(6000);
   });
 
+  it('allows up to 100,000 total cloud rows, rejects beyond (PR #372)', () => {
+    const rows = Array.from({ length: 100001 }, (_, i) => ({
+      id: `m-${i}`,
+      mood: 'calm',
+      createdAt: 100 + i,
+    }));
+    expect(() => validateBackup({ moodLogs: rows })).toThrow(/too large/);
+    expect(
+      validateBackup({ moodLogs: rows.slice(0, 60000) }).firestore.moodLogs,
+    ).toHaveLength(60000);
+  });
+
   it('rejects unknown collections, bad enums, missing fields, dangerous keys', () => {
     expect(() => validateBackup({ nope: [] })).toThrow(/Unknown collection/);
     expect(() =>
@@ -590,6 +602,36 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     const report = await exportLocalDataWithReport('user-a');
     expect(report.failedStores).toEqual(['toolbox']);
     expect(report.data.chatProvider).toBe('keyless');
+  });
+
+  it('export report names encrypted stores it cannot decrypt (PR #372)', async () => {
+    const unreadable = JSON.stringify({
+      v: 1,
+      iv: btoa('123456789012'),
+      data: btoa('not the ciphertext of anything'),
+    });
+    const ids = [
+      'dailyCheckinsLocal',
+      'trustedContactsLocal',
+      'supportMessagesLocal',
+      'emergencyContacts',
+      'routineItems',
+      'routineLog',
+    ];
+    for (const store of LOCAL_STORES.filter((st) => ids.includes(st.id))) {
+      localStorage.setItem(store.key('user-unreadable')!, unreadable);
+    }
+    localStorage.setItem('psw_toolbox_user-unreadable', '["chat"]');
+    const report = await exportLocalDataWithReport('user-unreadable');
+    expect(report.data).toEqual({ toolbox: ['chat'] });
+    expect(report.failedStores.sort()).toEqual([...ids].sort());
+  });
+
+  it('does not report an empty encrypted store as unreadable (PR #372)', async () => {
+    await writeLocalCheckIns('user-a', []);
+    const report = await exportLocalDataWithReport('user-a');
+    expect(localStorage.getItem('psw_daily_checkins_user-a')).toBeTruthy();
+    expect(report.failedStores).toEqual([]);
   });
 
   it('every psw_ storage literal in src is registered or allowlisted', () => {

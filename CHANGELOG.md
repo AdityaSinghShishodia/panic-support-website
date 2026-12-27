@@ -81,6 +81,9 @@ when changes landed in the repository, not when they were deployed.
 
 ### Fixed
 
+- 2026-12-27: Backups with up to 100,000 cloud rows can be restored, and
+  Settings names on-device data that could not be read and was left out of an
+  export (#372, thanks AdityaSinghShishodia).
 - 2026-12-16: Google sign-in now uses a redirect rather than relying on the
   popup flow.
 - 2026-12-16: The map offers manual location entry when browser location is

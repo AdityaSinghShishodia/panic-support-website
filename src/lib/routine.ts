@@ -408,7 +408,7 @@ async function encryptRows(rows: RoutineRow[]): Promise<string> {
   });
 }
 
-async function decryptRows(
+export async function decryptRows(
   kind: RoutineKind,
   raw: string,
 ): Promise<RoutineRow[]> {

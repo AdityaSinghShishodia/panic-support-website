@@ -110,6 +110,23 @@ const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: String
   midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
 };
 
+/** Friendly names for on-device stores an export can fail to read (PR #372). */
+const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
+  dailyCheckinsLocal: ['daily check-ins', 'দৈনিক চেক-ইন'],
+  dramaReflections: ['Drama reflections', 'ড্রামা প্রতিফলন'],
+  dramaRecent: ['recent Drama items', 'সাম্প্রতিক ড্রামা আইটেম'],
+  journalDraft: ['journal draft', 'জার্নালের খসড়া'],
+  guestSafetyPlan: ['safety plan', 'নিরাপত্তা পরিকল্পনা'],
+  trustedContactsLocal: ['trusted contacts', 'বিশ্বস্ত যোগাযোগ'],
+  supportMessagesLocal: ['saved support messages', 'সংরক্ষিত সহায়তার বার্তা'],
+  emergencyContacts: ['emergency contacts', 'জরুরি যোগাযোগ'],
+  learningProgress: ['learning progress', 'শেখার অগ্রগতি'],
+  checkinReminder: ['check-in reminder', 'চেক-ইন রিমাইন্ডার'],
+  routineItems: ['routine items', 'রুটিন তালিকা'],
+  routineLog: ['routine log', 'রুটিন লগ'],
+  toolbox: ['toolbox', 'টুলবক্স'],
+};
+
 interface ImportPreviewState {
   /** Raw parsed backup file, handed unchanged to importUserDataV2. */
   data: unknown;
@@ -1071,11 +1088,17 @@ export default function Settings({
       a.remove();
       const warnings = (data as { exportWarnings?: string[] }).exportWarnings;
       if (warnings?.length) {
-        // Partial export: say so instead of reporting full success.
+        // Partial export: name what is missing instead of plain success.
+        const missing = warnings
+          .map((id) => {
+            const label = LOCAL_STORE_LABELS[id];
+            return label ? tr(label[0], label[1]) : id;
+          })
+          .join(', ');
         setExportError(
           tr(
-            `Downloaded, but ${warnings.length} part${warnings.length === 1 ? '' : 's'} of your on-device data could not be read and ${warnings.length === 1 ? 'was' : 'were'} left out (${warnings.join(', ')}). The rest of your data is in the file.`,
-            `ডাউনলোড হয়েছে, কিন্তু এই ডিভাইসের ${warnings.length}টি অংশ পড়া যায়নি বলে বাদ গেছে (${warnings.join(', ')})। বাকি ডেটা ফাইলে আছে।`,
+            `Your backup was downloaded, but some on-device data could not be read and was left out: ${missing}. The rest of your data is in the file.`,
+            `আপনার ব্যাকআপ ডাউনলোড হয়েছে, কিন্তু ডিভাইসের কিছু ডেটা পড়া যায়নি তাই বাদ পড়েছে: ${missing}। বাকি ডেটা ফাইলে আছে।`,
           ),
         );
       } else {

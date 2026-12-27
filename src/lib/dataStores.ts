@@ -837,6 +837,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  */
 export const MAX_IMPORT_ROWS = 50000;
 const MAX_ROWS = MAX_IMPORT_ROWS;
+/** Total cloud rows across all collections (PR #372): a long-lived
+ * account's own export must always be restorable. */
+const MAX_FIRESTORE_ROWS = 100000;
 // Aligned with the plans.body schema cap: a smaller cap here made a
 // legitimately exported long safety plan un-importable.
 const MAX_STRING = 100000;
@@ -1450,7 +1453,7 @@ export function validateBackup(data: unknown): ValidatedBackup {
     }
     if (!Array.isArray(rows)) fail(`Collection "${col}" is not a list.`);
     total += rows.length;
-    if (total > MAX_ROWS)
+    if (total > MAX_FIRESTORE_ROWS)
       fail('That backup file is too large to import safely.');
     const seen = new Set<string>();
     firestore[col] = rows
@@ -1520,6 +1523,26 @@ function readRaw(key: string | null): string | null {
  * exported. This is what makes export v2 complete: Drama
  * reflections, local prefs and local-only check-ins included.
  */
+/**
+ * Readers return empty both for an empty store and for one they cannot
+ * decrypt. False only for the second (PR #372): saved text exists but
+ * is not a readable encrypted envelope.
+ */
+async function isReadable(
+  raw: string | null,
+  decrypt: (raw: string) => Promise<unknown>,
+): Promise<boolean> {
+  if (!raw) return true;
+  try {
+    const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
+    if (parsed.v !== 1 || !parsed.iv || !parsed.data) return false;
+    await decrypt(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface ExportLocalReport {
   data: Record<string, unknown>;
   /** Store ids omitted because they could not be read/decoded. */
@@ -1538,42 +1561,58 @@ export async function exportLocalDataWithReport(
     try {
       switch (store.kind) {
         case 'encrypted-checkins': {
-          const { readLocalCheckIns } = await import('./checkinStorage');
+          const { decryptCheckIns, readLocalCheckIns } =
+            await import('./checkinStorage');
           const entries = await readLocalCheckIns(scope);
           if (entries.length) out[store.id] = entries;
+          else if (!(await isReadable(readRaw(store.key(scope)), decryptCheckIns)))
+            failedStores.push(store.id);
           break;
         }
         case 'encrypted-contacts': {
-          const { readLocalTrustedContacts } =
+          const { decryptContacts, readLocalTrustedContacts } =
             await import('./trustedContacts');
           const contacts = await readLocalTrustedContacts(scope);
           if (contacts.length) out[store.id] = contacts;
+          else if (!(await isReadable(readRaw(store.key(scope)), decryptContacts)))
+            failedStores.push(store.id);
           break;
         }
         case 'encrypted-emergency-contacts': {
-          const { readEmergencyContactsStateAsync } =
+          const { decryptState, readEmergencyContactsStateAsync } =
             await import('./emergencyContacts');
           const state = await readEmergencyContactsStateAsync(scope);
           if (state.contacts.length || state.hiddenPredefinedIds.length) {
             out[store.id] = state;
+          } else if (!(await isReadable(readRaw(store.key(scope)), decryptState))) {
+            failedStores.push(store.id);
           }
           break;
         }
         case 'encrypted-routine': {
-          const { readRoutineItemsAsync, readRoutineLogAsync } =
+          const { decryptRows, readRoutineItemsAsync, readRoutineLogAsync } =
             await import('./routine');
           const rows =
             store.id === 'routineItems'
               ? await readRoutineItemsAsync(scope)
               : await readRoutineLogAsync(scope);
+          const kind = store.id === 'routineItems' ? 'items' : 'log';
           if (rows.length) out[store.id] = rows;
+          else if (
+            !(await isReadable(readRaw(store.key(scope)), (raw) =>
+              decryptRows(kind, raw),
+            ))
+          )
+            failedStores.push(store.id);
           break;
         }
         case 'encrypted-support-messages': {
-          const { readLocalCustomSupportMessages } =
+          const { decryptMessages, readLocalCustomSupportMessages } =
             await import('./supportMessages');
           const messages = await readLocalCustomSupportMessages(scope);
           if (messages.length) out[store.id] = messages;
+          else if (!(await isReadable(readRaw(store.key(scope)), decryptMessages)))
+            failedStores.push(store.id);
           break;
         }
         case 'encrypted-journal-draft': {
