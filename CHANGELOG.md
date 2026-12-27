@@ -8,6 +8,10 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-27: Learning diagrams are now chapter-specific flowcharts —
+  every chapter gets its own diagram (flow / steps / cycle / decision /
+  triangle shapes) carrying that chapter's key ideas in EN/BN, so the
+  idea lands before reading; no repeated generic diagram.
 - 2026-12-27: Phone UI fixes — chat message area at least 65% of the phone
   screen (999 stays one tap), dashboard 30-day trend legend no longer wraps
   into a giant oval, Learning docs expanded beyond the abstract into full

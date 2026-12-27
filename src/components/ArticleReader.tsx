@@ -780,7 +780,7 @@ export default function ArticleReader({
             >
               {readerLang === 'bn' ? section.titleBn : section.titleEn}
             </h2>
-            <LearningDiagram docTitle={doc.title} section={section} lang={readerLang} />
+            <LearningDiagram docId={doc.id} section={section} lang={readerLang} />
             <div className="space-y-3">
               {paragraphs.map((paragraph, i) =>
                 renderParagraph(section.id, paragraph, i, useBn ? 'bn' : 'en'),
