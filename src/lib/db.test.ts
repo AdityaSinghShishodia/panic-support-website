@@ -283,4 +283,35 @@ describe('export v2 / import / wipe', () => {
       '2026-12-21': 6,
     });
   });
+
+  it('round-trips more than 5,000 Firestore rows', async () => {
+    for (let i = 0; i < 5001; i += 1) {
+      seed(`users/user-a/chatMessages/m${i}`, {
+        role: 'user',
+        content: `msg ${i}`,
+        createdAt: 1000 + i,
+      });
+    }
+    const backup = await exportUserDataV2('user-a');
+    expect(backup.firestore.chatMessages).toHaveLength(5001);
+
+    store.clear();
+    const result = await importUserDataV2('user-a', backup);
+    expect(result.counts.chatMessages).toBe(5001);
+    expect(store.size).toBe(5001);
+    expect(store.get('users/user-a/chatMessages/m5000')).toEqual({
+      role: 'user',
+      content: 'msg 5000',
+      createdAt: 6000,
+    });
+  });
+
+  it('reports unreadable local stores without putting failures in the backup', async () => {
+    localStorage.setItem('psw_drama_triangle_reflections_v1:user-a', '{broken');
+    const failed: string[] = [];
+    const backup = await exportUserDataV2('user-a', (id) => failed.push(id));
+    expect(failed).toEqual(['dramaReflections']);
+    expect(backup.local.dramaReflections).toBeUndefined();
+    expect('failedStores' in backup).toBe(false);
+  });
 });

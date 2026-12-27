@@ -382,7 +382,7 @@ async function encryptState(state: EmergencyContactsState): Promise<string> {
   });
 }
 
-async function decryptState(raw: string): Promise<EmergencyContactsState> {
+export async function decryptState(raw: string): Promise<EmergencyContactsState> {
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
   if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
     throw new Error('unrecognised emergency-contacts cache format');

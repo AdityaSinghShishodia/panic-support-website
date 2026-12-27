@@ -98,7 +98,9 @@ describe('account scoping', () => {
       expect(store?.clearOnLogout, id).toBe(true);
     }
     expect(byId.get('routineItems')?.key(null)).toBe('psw_routine_items_guest');
-    expect(byId.get('routineItems')?.key('user-a')).toBe('psw_routine_items_user-a');
+    expect(byId.get('routineItems')?.key('user-a')).toBe(
+      'psw_routine_items_user-a',
+    );
     expect(byId.get('routineLog')?.key(null)).toBe('psw_routine_log_guest');
   });
 });
@@ -211,6 +213,43 @@ describe('local export/import', () => {
     // Nothing leaked into guest scope.
     expect(localStorage.getItem('psw_toolbox')).toBeNull();
   });
+
+  it('names stores it cannot read, and exports the rest', async () => {
+    const unreadable = JSON.stringify({
+      v: 1,
+      iv: btoa('123456789012'),
+      data: btoa('not the ciphertext of anything'),
+    });
+    const encrypted = LOCAL_STORES.filter((s) =>
+      s.kind.startsWith('encrypted-'),
+    );
+    for (const store of encrypted) {
+      localStorage.setItem(store.key('user-unreadable')!, unreadable);
+    }
+    localStorage.setItem(
+      'psw_drama_triangle_reflections_v1:user-unreadable',
+      '{broken',
+    );
+    localStorage.setItem('psw_toolbox_user-unreadable', '["chat"]');
+
+    const failed: string[] = [];
+    const local = await exportLocalData('user-unreadable', (id) =>
+      failed.push(id),
+    );
+
+    expect(local).toEqual({ toolbox: ['chat'] });
+    expect(failed.sort()).toEqual(
+      [...encrypted.map((s) => s.id), 'dramaReflections'].sort(),
+    );
+  });
+
+  it('does not report an empty store as unreadable', async () => {
+    await writeLocalCheckIns('user-a', []);
+    const failed: string[] = [];
+    await exportLocalData('user-a', (id) => failed.push(id));
+    expect(localStorage.getItem('psw_daily_checkins_user-a')).toBeTruthy();
+    expect(failed).toEqual([]);
+  });
 });
 
 describe('validateBackup', () => {
@@ -258,6 +297,38 @@ describe('validateBackup', () => {
       validateBackup({ schemaVersion: 2, firestore: {}, local: { evil: 1 } }),
     ).toThrow(/Unknown local store/);
     expect(() => validateBackup({})).toThrow(/empty/);
+  });
+
+  it('allows >5,000 Firestore rows, rejects >100,000, and keeps local stores capped at 5,000', () => {
+    const over5k = validateBackup({
+      chatMessages: Array.from({ length: 5001 }, (_, i) => ({
+        id: `m${i}`,
+        role: 'user',
+        content: 'hi',
+        createdAt: 100 + i,
+      })),
+    });
+    expect(over5k.firestore.chatMessages).toHaveLength(5001);
+    expect(() =>
+      validateBackup({
+        chatMessages: Array.from({ length: 100001 }, () => ({
+          role: 'user',
+          content: 'hi',
+          createdAt: 1,
+        })),
+      }),
+    ).toThrow(/too large/);
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        firestore: {},
+        local: {
+          dramaReflections: Array.from({ length: 5001 }, (_, i) => ({
+            id: `d${i}`,
+          })),
+        },
+      }),
+    ).toThrow(/too large/);
   });
 });
 

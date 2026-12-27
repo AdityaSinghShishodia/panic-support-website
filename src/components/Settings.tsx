@@ -108,6 +108,22 @@ const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: String
   midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
 };
 
+/** The on-device stores that an export can fail to read. */
+const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
+  dailyCheckinsLocal: ['daily check-ins', 'দৈনিক চেক-ইন'],
+  dramaReflections: ['Drama reflections', 'ড্রামা প্রতিফলন'],
+  dramaRecent: ['recent Drama items', 'সাম্প্রতিক ড্রামা আইটেম'],
+  journalDraft: ['journal draft', 'জার্নালের খসড়া'],
+  trustedContactsLocal: ['trusted contacts', 'বিশ্বস্ত যোগাযোগ'],
+  supportMessagesLocal: ['saved support messages', 'সংরক্ষিত সহায়তার বার্তা'],
+  emergencyContacts: ['emergency contacts', 'জরুরি যোগাযোগ'],
+  learningProgress: ['learning progress', 'শেখার অগ্রগতি'],
+  checkinReminder: ['check-in reminder', 'চেক-ইন রিমাইন্ডার'],
+  routineItems: ['routine items', 'রুটিন তালিকা'],
+  routineLog: ['routine log', 'রুটিন লগ'],
+  toolbox: ['toolbox', 'টুলবক্স'],
+};
+
 interface ImportPreviewState {
   /** Raw parsed backup file, handed unchanged to importUserDataV2. */
   data: unknown;
@@ -1005,7 +1021,8 @@ export default function Settings() {
     setExportMsg('');
     let url = '';
     try {
-      const data = await exportUserData(uid);
+      const failedStores: string[] = [];
+      const data = await exportUserData(uid, (id) => failedStores.push(id));
       const blob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',
       });
@@ -1016,8 +1033,23 @@ export default function Settings() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setExportMsg(tr('Downloaded your data as JSON.', 'আপনার ডেটা JSON হিসেবে ডাউনলোড হয়েছে।'));
-      window.setTimeout(() => setExportMsg(''), 3000);
+      if (failedStores.length > 0) {
+        const missing = failedStores
+          .map((id) => {
+            const label = LOCAL_STORE_LABELS[id];
+            return label ? tr(label[0], label[1]) : id;
+          })
+          .join(', ');
+        setExportError(
+          tr(
+            `Your backup was downloaded, but some on-device data could not be read and was left out: ${missing}.`,
+            `আপনার ব্যাকআপ ডাউনলোড হয়েছে, কিন্তু ডিভাইসের কিছু ডেটা পড়া যায়নি তাই বাদ পড়েছে: ${missing}।`,
+          ),
+        );
+      } else {
+        setExportMsg(tr('Downloaded your data as JSON.', 'আপনার ডেটা JSON হিসেবে ডাউনলোড হয়েছে।'));
+        window.setTimeout(() => setExportMsg(''), 3000);
+      }
     } catch {
       setExportError(
         tr('Your data could not be exported. Please check your connection and try again.', 'আপনার ডেটা রপ্তানি করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'),

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { User } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Settings from './Settings';
@@ -14,6 +20,7 @@ import {
   setSyncPref,
 } from '../hooks/useSyncedSettings';
 import {
+  exportUserData,
   getUserDoc,
   importUserDataV2,
   setUserDoc,
@@ -772,6 +779,51 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
       await screen.findByText(/PIN lock is on for this device/),
     ).toBeInTheDocument();
     expect(localStorage.getItem('psw_pin_lock')).toBeTruthy();
+  });
+
+  it('JSON export downloads the file and keeps naming failed stores without plain success', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    URL.createObjectURL = vi.fn(() => 'blob:mock');
+    URL.revokeObjectURL = vi.fn();
+    vi.mocked(exportUserData).mockImplementationOnce(
+      async (_uid, onFailed) => {
+        onFailed?.('dramaReflections');
+        return {
+          schemaVersion: 2,
+          app: 'panic-support-website',
+          exportedAt: 1,
+          firestore: {},
+          local: {},
+        };
+      },
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<Settings />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Export all data (JSON)' }),
+      );
+      const alert = await screen.findByRole('alert');
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveTextContent('Drama reflections');
+      expect(
+        screen.queryByText('Downloaded your data as JSON.'),
+      ).not.toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Drama reflections');
+    } finally {
+      vi.useRealTimers();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      clickSpy.mockRestore();
+    }
   });
 });
 

@@ -166,9 +166,12 @@ async function exportFirestore(
  * kept alongside the envelope so existing readers (Settings CSV)
  * keep working. Guest scope (uid null) exports local stores only.
  */
-export async function exportUserDataV2(uid: string | null): Promise<ExportV2> {
+export async function exportUserDataV2(
+  uid: string | null,
+  onFailed?: (storeId: string) => void,
+): Promise<ExportV2> {
   const firestore = uid ? await exportFirestore(uid) : {};
-  const local = await exportLocalData(uid);
+  const local = await exportLocalData(uid, onFailed);
   return {
     schemaVersion: 2,
     app: 'panic-support-website',
@@ -182,8 +185,9 @@ export async function exportUserDataV2(uid: string | null): Promise<ExportV2> {
 /** Backwards-compatible name; now returns the complete v2 export. */
 export async function exportUserData(
   uid: string,
+  onFailed?: (storeId: string) => void,
 ): Promise<Record<string, unknown>> {
-  return exportUserDataV2(uid) as Promise<Record<string, unknown>>;
+  return exportUserDataV2(uid, onFailed) as Promise<Record<string, unknown>>;
 }
 
 /** Delete every document in a single per-user collection in batches. */
