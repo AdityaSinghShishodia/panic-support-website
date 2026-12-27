@@ -171,9 +171,14 @@ describe('EmergencyMap hospital ranking', () => {
         'Square Hospital',
       ),
     );
-    expect(
-      screen.getAllByText(/≈ 15 min by car · 5\.0 km/)[0],
-    ).toBeInTheDocument();
+    // Travel-time text lands after the ranking heading (async OSRM
+    // table), so wait for it instead of asserting synchronously —
+    // the synchronous assert flaked in CI.
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/≈ 15 min by car · 5\.0 km/)[0],
+      ).toBeInTheDocument(),
+    );
     expect(
       screen.getByText(/Sorted by estimated driving time/),
     ).toBeInTheDocument();
