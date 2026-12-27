@@ -348,7 +348,7 @@ export function PanicShortcutBar({
   return (
     <div
       data-testid="panic-shortcut-bar"
-      className={`border-t px-2 py-1.5 sm:px-3 ${
+      className={`border-t px-1.5 py-1 sm:px-3 sm:py-1.5 ${
         crisisEmphasis
           ? 'border-rosesoft-300/50 bg-rosesoft-300/10'
           : 'border-night-700/70 bg-night-950/60'
@@ -366,7 +366,7 @@ export function PanicShortcutBar({
         <div
           role="group"
           aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
-          className="flex flex-wrap gap-1"
+          className="flex flex-nowrap gap-1"
         >
           <a
             href="tel:999"
@@ -427,10 +427,10 @@ export function PanicShortcutBar({
             aria-expanded={breathingOpen}
             aria-label={tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
             title={tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
-            className={`${chip} ml-auto border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
+            className={`${chip} ml-auto min-w-0 shrink border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
           >
             <IconGround className="h-4 w-4 shrink-0" />
-            <span className="sm:hidden">{tr('Breathe', 'শ্বাস')}</span>
+            <span className="truncate sm:hidden">{tr('Breathe', 'শ্বাস')}</span>
             <span className="hidden sm:inline">
               {tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
             </span>
@@ -1788,7 +1788,7 @@ export default function AIChat({
   // mobile), so banners above main shrink the chat instead of pushing its
   // bottom — and the side rail — below the fold.
   return (
-    <Screen className="flex h-full min-h-0 flex-col !max-w-[1680px] !px-2 !pt-2 !pb-2 sm:!px-4 lg:!px-5 lg:!pt-3 lg:!pb-3">
+    <Screen className="flex h-full min-h-0 flex-col !max-w-[1680px] !px-1.5 !pt-1 !pb-1 sm:!px-4 sm:!pt-2 sm:!pb-2 lg:!px-5 lg:!pt-3 lg:!pb-3">
       {/* One visible title only: the app header already says "Chat", so the
           screen heading stays for screen readers without eating phone
           space. Clear / info / support-panel live in the slim toolbar. */}
@@ -1809,7 +1809,7 @@ export default function AIChat({
               the Info button (1 tap, copy unchanged) instead of an
               always-open card crowding out the conversation. */}
           <div
-            className="relative z-20 border-b border-night-700/70 px-2 py-1.5 sm:px-3"
+            className="relative z-20 border-b border-night-700/70 px-1.5 py-1 sm:px-3 sm:py-1.5"
             onKeyDown={(e) => {
               if (e.key === 'Escape' && showChatInfo) {
                 setShowChatInfo(false);
@@ -2032,7 +2032,7 @@ export default function AIChat({
               role="region"
               aria-label={t('chat.conversation')}
               tabIndex={0}
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 focus-visible:-outline-offset-2! sm:px-6"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:-outline-offset-2! sm:px-6 sm:py-3"
             >
               <div className="mx-auto w-full max-w-[56rem] space-y-3">
                 {sortedMessages.length === 0 && !loading && (
@@ -2365,7 +2365,7 @@ export default function AIChat({
               is already named in the toolbar selector). Status that used
               to sit in the caption is announced via a polite live region,
               and the character count appears only near the keyless limit. */}
-          <div className="rounded-b-3xl border-t border-night-700/70 bg-night-950/75 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-2.5">
+          <div className="rounded-b-3xl border-t border-night-700/70 bg-night-950/75 p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:p-2.5">
             <div className="mx-auto flex w-full max-w-[56rem] min-w-0 items-end gap-1.5">
               <button
                 type="button"

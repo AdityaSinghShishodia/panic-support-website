@@ -598,7 +598,7 @@ function Shell() {
             // (a 100dvh chat plus an in-flow footer left a blank scroll
             // block and clipped the rail). Bottom padding reserves room for
             // the fixed mobile tab bar; desktop uses a sidebar instead.
-            'flex h-dvh flex-col overflow-hidden pb-[calc(5.6rem+env(safe-area-inset-bottom))] lg:pb-0 [@media(max-height:600px)]:[&>header]:hidden'
+            'flex h-dvh flex-col overflow-hidden pb-[calc(3.75rem+env(safe-area-inset-bottom))] lg:pb-0 [@media(max-height:600px)]:[&>header]:hidden'
           : 'min-h-dvh'
       }`}
     >
@@ -622,6 +622,7 @@ function Shell() {
           area beside the floating sidebar, not over it. On the chat
           shell it is a flex child and the transcript shrinks. */}
       <AppHeader
+        compact={onChatScreen}
         title={titleKey ? t(titleKey) : null}
         guest={isGuest}
         onSignIn={() => setAuthOpen(true)}
@@ -654,6 +655,7 @@ function Shell() {
         emergencySenderName={user?.displayName ?? undefined}
         emergencySenderEmail={user?.email ?? undefined}
         guest={isGuest}
+        compact={onChatScreen}
       />
       <main
         ref={mainRef}

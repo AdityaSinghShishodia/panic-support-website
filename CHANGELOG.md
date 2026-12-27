@@ -8,6 +8,12 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-27: Phone UI fixes — chat message area at least 65% of the phone
+  screen (999 stays one tap), dashboard 30-day trend legend no longer wraps
+  into a giant oval, Learning docs expanded beyond the abstract into full
+  EN/BN chapters with capped wrap-safe diagrams, and Practice meditations
+  and techniques speak Bangla (bn-BD voice + Bangla transcript) in Bangla
+  mode, English in English mode, with honest no-Bangla-voice fallback.
 - 2026-12-27: Learning reader overhaul — one language model (article follows
   app language, no conflicting toggles; AI translate now translates into the
   language being read), one chapter at a time with resume, progress and

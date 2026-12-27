@@ -5,7 +5,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 
 const TREND_DAYS = 30;
 const TREND_WIDTH = 600;
-const TREND_HEIGHT = 220;
+const TREND_HEIGHT = 260;
 const TREND_LEFT = 36;
 const TREND_RIGHT = 12;
 const TREND_TOP = 12;
@@ -257,7 +257,7 @@ export default function ProgressTrendChart({
         <div
           role="group"
           aria-label={tr('Choose which progress trends to show', 'কোন অগ্রগতির ধারা দেখাবেন বেছে নিন')}
-          className="inline-flex flex-wrap gap-1 rounded-full border border-night-700 bg-night-900/40 p-1"
+          className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-night-700 bg-night-900/40 p-1 sm:inline-flex sm:w-auto sm:rounded-full"
         >
         {([
           ['both', 'All activity'],
@@ -280,7 +280,7 @@ export default function ProgressTrendChart({
               setView(id);
               setHoveredDay(null);
             }}
-            className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`flex min-h-11 min-w-0 items-center justify-center truncate rounded-xl px-1.5 py-1.5 text-xs font-medium transition-colors sm:rounded-full sm:px-3 ${
               view === id
                 ? 'bg-glow-400/15 text-glow-300 shadow-sm'
                 : 'text-mist-500 hover:bg-night-800 hover:text-mist-300'
@@ -436,8 +436,7 @@ export default function ProgressTrendChart({
                   x={TREND_LEFT - 8}
                   y={yPosition + 3}
                   textAnchor="end"
-                  className="fill-mist-500"
-                  fontSize="10"
+                  className="fill-mist-500 [font-size:20px] sm:[font-size:12px]"
                 >
                   {tickValue}
                 </text>
@@ -486,8 +485,7 @@ export default function ProgressTrendChart({
               x={x(index)}
               y={TREND_HEIGHT - 8}
               textAnchor={index === 29 ? 'end' : index === 0 ? 'start' : 'middle'}
-              className="fill-mist-500"
-              fontSize="10"
+              className="fill-mist-500 [font-size:20px] sm:[font-size:12px]"
             >
               {buckets[index].date.toLocaleDateString(undefined, {
                 month: 'short',

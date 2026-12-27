@@ -9,6 +9,8 @@ import { useCollection } from '../hooks/useCollection';
 import { addItem, deleteItem, updateItem } from '../lib/db';
 import type { ExposureStep, PracticeSession } from '../types';
 import { MEDITATIONS, type Meditation } from '../data/meditations';
+import { MEDITATIONS_BN } from '../data/meditationsBn';
+import { pickVoice, splitSentences } from '../lib/speech';
 import {
   TECHNIQUES,
   TECHNIQUE_CATEGORIES,
@@ -65,7 +67,7 @@ function SyncedMeditationCard({
   history: [string, number][];
   onSavePractice: () => void;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const audioRef = useRef<HTMLAudioElement>(null);
   const transcriptListRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement>(null);
@@ -74,15 +76,89 @@ function SyncedMeditationCard({
   const [playing, setPlaying] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
-
-  const activeIdx = useMemo(
-    () => activeCueIndex(m.cues, currentTime),
-    [m.cues, currentTime],
-  );
-  const showLiveSync = playing || showTranscript;
+  // Bangla mode: Bangla script read by a bn-BD device voice (free browser
+  // SpeechSynthesis; there is no Bangla MP3). English keeps the MP3.
+  const bn = language === 'bn' ? MEDITATIONS_BN[m.id] : undefined;
+  const transcript = bn ? bn.transcript : m.transcript;
+  const title = bn ? bn.title : m.title;
+  const description = bn ? bn.description : m.description;
+  const ttsSupported =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [ttsStatus, setTtsStatus] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [ttsIdx, setTtsIdx] = useState(0);
+  const [rate, setRate] = useState(0.9);
+  const generationRef = useRef(0);
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+  const banglaVoice = bn && ttsSupported ? pickVoice(voices, 'bn-BD') : null;
 
   useEffect(() => {
-    if (!playing || !autoFollow || !showTranscript) return;
+    if (!ttsSupported) return;
+    const synth = window.speechSynthesis;
+    const load = () => setVoices(synth.getVoices());
+    load();
+    synth.addEventListener?.('voiceschanged', load);
+    return () => synth.removeEventListener?.('voiceschanged', load);
+  }, [ttsSupported]);
+
+  const stopTts = () => {
+    generationRef.current += 1;
+    if (ttsSupported) window.speechSynthesis.cancel();
+    setTtsStatus('idle');
+  };
+
+  // Language switch / unmount: never keep speaking the other language.
+  useEffect(() => {
+    return () => {
+      generationRef.current += 1;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window)
+        window.speechSynthesis.cancel();
+    };
+  }, [language]);
+
+  const speakBnFrom = (startIdx: number) => {
+    if (!bn || !ttsSupported) return;
+    const voice = pickVoice(window.speechSynthesis.getVoices(), 'bn-BD');
+    if (!voice) return; // honest notice is shown; never read Bangla in English voice
+    const generation = ++generationRef.current;
+    window.speechSynthesis.cancel();
+    setShowTranscript(true);
+    const speakSentence = (paraIdx: number, sentences: string[], sentIdx: number) => {
+      if (generation !== generationRef.current) return;
+      if (paraIdx >= bn.transcript.length) {
+        setTtsStatus('idle');
+        setTtsIdx(0);
+        setShowTranscript(false);
+        onSavePractice();
+        return;
+      }
+      if (sentIdx >= sentences.length) {
+        speakSentence(paraIdx + 1, splitSentences(bn.transcript[paraIdx + 1] ?? ''), 0);
+        return;
+      }
+      setTtsIdx(paraIdx);
+      setTtsStatus('playing');
+      const utterance = new SpeechSynthesisUtterance(sentences[sentIdx]);
+      utterance.lang = 'bn-BD';
+      utterance.voice = voice;
+      utterance.rate = rateRef.current;
+      utterance.onend = () => speakSentence(paraIdx, sentences, sentIdx + 1);
+      utterance.onerror = (event) => {
+        if (event.error === 'interrupted' || event.error === 'canceled') return;
+        speakSentence(paraIdx, sentences, sentIdx + 1);
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+    speakSentence(startIdx, splitSentences(bn.transcript[startIdx] ?? ''), 0);
+  };
+
+  const activeIdx = bn ? ttsIdx : activeCueIndex(m.cues, currentTime);
+  const isPlaying = bn ? ttsStatus === 'playing' : playing;
+  const showLiveSync = isPlaying || ttsStatus === 'paused' || showTranscript;
+
+  useEffect(() => {
+    if (!isPlaying || !autoFollow || !showTranscript) return;
     const container = transcriptListRef.current;
     const activeEl = activeLineRef.current;
     if (!container || !activeEl) return;
@@ -95,9 +171,13 @@ function SyncedMeditationCard({
     } else {
       container.scrollTop = top;
     }
-  }, [activeIdx, playing, autoFollow, showTranscript]);
+  }, [activeIdx, isPlaying, autoFollow, showTranscript]);
 
   const jumpToCue = (idx: number) => {
+    if (bn) {
+      speakBnFrom(idx);
+      return;
+    }
     const audio = audioRef.current;
     const target = m.cues[idx] ?? 0;
     setCurrentTime(target);
@@ -110,13 +190,13 @@ function SyncedMeditationCard({
     <Card className="flex flex-col">
       <div className="mb-1 flex items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold text-mist-100">{m.title}</h3>
+          <h3 lang={bn ? 'bn' : undefined} className={`font-semibold text-mist-100 ${bn ? 'font-bengali' : ''}`}>{title}</h3>
           <p className="text-xs text-mist-600">
-            {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)} · {fmtClock(currentTime)} / {fmtClock(duration)}
+            {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)}{bn ? ` · ${ttsIdx + 1}/${transcript.length}` : ` · ${fmtClock(currentTime)} / ${fmtClock(duration)}`}
           </p>
         </div>
         <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
-          {playing ? tr('Playing synced', 'সিঙ্ক করে চলছে') : tr('Audio + transcript', 'অডিও + ট্রান্সক্রিপ্ট')}
+          {isPlaying ? tr('Playing synced', 'সিঙ্ক করে চলছে') : tr('Audio + transcript', 'অডিও + ট্রান্সক্রিপ্ট')}
         </span>
       </div>
 
@@ -125,43 +205,104 @@ function SyncedMeditationCard({
         <span>{tr(`Total: ${totalCount}`, `মোট: ${totalCount}`)}</span>
       </div>
 
-      <p className="mb-3 text-sm leading-relaxed text-mist-500">{m.description}</p>
+      <p lang={bn ? 'bn' : undefined} className={`mb-3 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{description}</p>
 
-      <audio
-        ref={audioRef}
-        controls
-        preload="metadata"
-        src={m.audioSrc}
-        onLoadedMetadata={(e) => {
-          if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-            setDuration(e.currentTarget.duration);
-          }
-        }}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-        onPlay={() => {
-          setPlaying(true);
-          setShowTranscript(true);
-        }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => {
-          setPlaying(false);
-          setShowTranscript(false);
-          setCurrentTime(0);
-          onSavePractice();
-        }}
-        className="mb-3 w-full"
-      />
+      {bn ? (
+        <div className="mb-3">
+          {!ttsSupported ? (
+            <p className="text-sm leading-relaxed text-mist-300" role="note">
+              {tr(
+                'This browser cannot read aloud. The full Bangla transcript is below.',
+                'এই ব্রাউজার পড়ে শোনাতে পারে না। পুরো বাংলা ট্রান্সক্রিপ্ট নিচে আছে।',
+              )}
+            </p>
+          ) : !banglaVoice ? (
+            <p className="text-sm leading-relaxed text-mist-300" role="note">
+              {tr(
+                'This device has no Bangla voice, so Bangla audio cannot play here. The full Bangla transcript is below — you can read it, or try a phone/browser with a Bangla voice installed.',
+                'এই ডিভাইসে বাংলা ভয়েস নেই, তাই এখানে বাংলা অডিও চলবে না। পুরো বাংলা ট্রান্সক্রিপ্ট নিচে আছে — পড়তে পারেন, অথবা বাংলা ভয়েস আছে এমন ফোন/ব্রাউজারে চেষ্টা করুন।',
+              )}
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                {ttsStatus === 'idle' && (
+                  <button type="button" onClick={() => speakBnFrom(ttsIdx)} className="min-h-11 rounded-full bg-glow-500/30 px-5 font-semibold text-glow-300 ring-1 ring-glow-400/50 hover:bg-glow-500/40">
+                    ▶ {tr('Play', 'চালান')}
+                  </button>
+                )}
+                {ttsStatus === 'playing' && (
+                  <button type="button" onClick={() => { window.speechSynthesis.pause(); setTtsStatus('paused'); }} className="min-h-11 rounded-full bg-glow-500/30 px-5 font-semibold text-glow-300 ring-1 ring-glow-400/50 hover:bg-glow-500/40">
+                    ❚❚ {tr('Pause', 'থামান')}
+                  </button>
+                )}
+                {ttsStatus === 'paused' && (
+                  <button type="button" onClick={() => { window.speechSynthesis.resume(); setTtsStatus('playing'); }} className="min-h-11 rounded-full bg-glow-500/30 px-5 font-semibold text-glow-300 ring-1 ring-glow-400/50 hover:bg-glow-500/40">
+                    ▶ {tr('Resume', 'আবার চালান')}
+                  </button>
+                )}
+                {ttsStatus !== 'idle' && (
+                  <button type="button" onClick={stopTts} className="min-h-11 rounded-full border border-night-600/70 px-5 font-medium text-mist-100 hover:border-glow-400/60 hover:bg-night-850">
+                    ■ {tr('Stop', 'বন্ধ করুন')}
+                  </button>
+                )}
+                <div role="group" aria-label={tr('Listening speed', 'শোনার গতি')} className="flex items-center rounded-full border border-night-600/60 p-0.5 text-[13px] font-medium">
+                  {[0.75, 0.9, 1, 1.15].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={rate === r}
+                      onClick={() => { setRate(r); rateRef.current = r; if (ttsStatus === 'playing') speakBnFrom(ttsIdx); }}
+                      className={`min-h-9 rounded-full px-2.5 ${rate === r ? 'bg-glow-500/30 font-semibold text-glow-300 ring-1 ring-glow-400/50' : 'text-mist-300 hover:text-mist-100'}`}
+                    >
+                      {r}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-night-700" role="progressbar" aria-valuenow={Math.round(((ttsIdx + 1) / transcript.length) * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={tr('Listening progress', 'শোনার অগ্রগতি')}>
+                <div className="h-full rounded-full bg-glow-400" style={{ width: `${((ttsIdx + 1) / transcript.length) * 100}%` }} />
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <audio
+          ref={audioRef}
+          controls
+          preload="metadata"
+          src={m.audioSrc}
+          onLoadedMetadata={(e) => {
+            if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+              setDuration(e.currentTarget.duration);
+            }
+          }}
+          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          onPlay={() => {
+            setPlaying(true);
+            setShowTranscript(true);
+          }}
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            setPlaying(false);
+            setShowTranscript(false);
+            setCurrentTime(0);
+            onSavePractice();
+          }}
+          className="mb-3 w-full"
+        />
+      )}
 
       {/* Live Currently-Spoken Caption — shown only while playing or when transcript is expanded */}
       {showLiveSync && (
         <div
-          className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100"
+          className={`mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100 ${bn ? 'font-bengali' : ''}`}
           aria-live="polite"
         >
           <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-glow-300">
-            {tr(`Now speaking · Part ${activeIdx + 1} of ${m.transcript.length}`, `এখন বলা হচ্ছে · ${m.transcript.length} অংশের ${activeIdx + 1} নম্বর অংশ`)}
+            {tr(`Now speaking · Part ${activeIdx + 1} of ${transcript.length}`, `এখন বলা হচ্ছে · ${transcript.length} অংশের ${activeIdx + 1} নম্বর অংশ`)}
           </span>
-          {m.transcript[activeIdx]}
+          {transcript[activeIdx]}
         </div>
       )}
 
@@ -195,7 +336,7 @@ function SyncedMeditationCard({
           ref={transcriptListRef}
           className="mb-3 max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-night-700/70 bg-night-950/50 p-2"
         >
-          {m.transcript.map((line, idx) => {
+          {transcript.map((line, idx) => {
             const isActive = idx === activeIdx;
             return (
               <button
@@ -210,7 +351,7 @@ function SyncedMeditationCard({
                 }`}
               >
                 <span className="mr-2 font-mono text-[10px] text-glow-300/80">
-                  {fmtClock(m.cues[idx] ?? 0)}
+                  {bn ? `${idx + 1}` : fmtClock(m.cues[idx] ?? 0)}
                 </span>
                 {line}
               </button>
@@ -379,12 +520,37 @@ function TechniqueCard({
   history: [string, number][];
   onSavePractice: () => void;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
+  const bn = language === 'bn';
+  const name = bn ? t.nameBn : t.name;
+  const short = bn ? t.shortBn : t.short;
+  const steps = bn ? t.stepsBn : t.steps;
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [activeStep, setActiveStep] = useState<number | null>(null);
   const [playingAudio, setPlayingAudio] = useState(false);
   const cancelledRef = useRef(false);
   const available = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const banglaVoiceMissing =
+    bn && available && voices.length > 0 && !pickVoice(voices, 'bn-BD');
+
+  useEffect(() => {
+    if (!available) return;
+    const synth = window.speechSynthesis;
+    const load = () => setVoices(synth.getVoices());
+    load();
+    synth.addEventListener?.('voiceschanged', load);
+    return () => synth.removeEventListener?.('voiceschanged', load);
+  }, [available]);
+
+  // Language switch stops speech in the other language.
+  useEffect(() => {
+    cancelledRef.current = true;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window)
+      window.speechSynthesis.cancel();
+    setPlayingAudio(false);
+    setActiveStep(null);
+  }, [language]);
 
   useEffect(() => {
     return () => {
@@ -424,16 +590,30 @@ function TechniqueCard({
     setPlayingAudio(true);
 
     const speakStep = (idx: number) => {
-      if (cancelledRef.current || idx >= t.steps.length) {
+      if (cancelledRef.current || idx >= steps.length) {
         setPlayingAudio(false);
         setActiveStep(null);
         return;
       }
       setActiveStep(idx);
-      const prefix = idx === 0 && startIndex === 0 ? `${t.name}. ` : '';
+      const prefix = idx === 0 && startIndex === 0 ? `${name}. ` : '';
       const utterance = new SpeechSynthesisUtterance(
-        `${prefix}Step ${idx + 1}. ${t.steps[idx]}`,
+        bn
+          ? `${prefix}ধাপ ${idx + 1}। ${steps[idx]}`
+          : `${prefix}Step ${idx + 1}. ${steps[idx]}`,
       );
+      utterance.lang = bn ? 'bn-BD' : 'en-US';
+      const voice = pickVoice(
+        window.speechSynthesis.getVoices(),
+        bn ? 'bn-BD' : 'en-US',
+      );
+      if (bn && !voice) {
+        // Never read Bangla in an English voice; notice below explains.
+        setPlayingAudio(false);
+        setActiveStep(null);
+        return;
+      }
+      if (voice) utterance.voice = voice;
       utterance.rate = 0.92;
       utterance.onend = () => {
         if (!cancelledRef.current) speakStep(idx + 1);
@@ -452,8 +632,8 @@ function TechniqueCard({
     <Card className="flex flex-col">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold text-mist-100">{t.name}</h3>
-          <p className="mt-1 text-sm leading-relaxed text-mist-500">{t.short}</p>
+          <h3 lang={bn ? 'bn' : undefined} className={`font-semibold text-mist-100 ${bn ? 'font-bengali' : ''}`}>{name}</h3>
+          <p lang={bn ? 'bn' : undefined} className={`mt-1 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{short}</p>
         </div>
         <span className="whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-[11px] text-mist-500">
           {tr(t.category, { breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি', mindfulness: 'মননশীলতা', cbt: 'CBT' }[t.category])}
@@ -470,7 +650,7 @@ function TechniqueCard({
         <button
           type="button"
           onClick={() => (playingAudio ? stopSpeech() : speakFromStep(0))}
-          disabled={!available}
+          disabled={!available || banglaVoiceMissing}
           className="inline-flex items-center gap-2 rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-xs font-medium text-glow-300 hover:bg-glow-500/15 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <IconHeadphones className="h-4 w-4" />
@@ -491,10 +671,18 @@ function TechniqueCard({
           {tr('Spoken guidance is not supported in this browser.', 'এই ব্রাউজারে বলা নির্দেশনা সমর্থিত নয়।')}
         </span>
       )}
+      {banglaVoiceMissing && (
+        <span className="mt-1 text-xs text-mist-600" role="note">
+          {tr(
+            'This device has no Bangla voice, so Bangla audio cannot play here. The Bangla steps are below.',
+            'এই ডিভাইসে বাংলা ভয়েস নেই, তাই এখানে বাংলা অডিও চলবে না। বাংলা ধাপগুলো নিচে আছে।',
+          )}
+        </span>
+      )}
 
       {stepsOpen && (
         <ol className="mt-3 space-y-1.5">
-          {t.steps.map((s, i) => {
+          {steps.map((s, i) => {
             const active = activeStep === i;
             return (
               <li key={i}>
@@ -510,7 +698,7 @@ function TechniqueCard({
                   <span className="font-mono text-[11px] text-glow-300">
                     {i + 1}.
                   </span>
-                  <span>{s}</span>
+                  <span lang={bn ? 'bn' : undefined} className={bn ? 'font-bengali' : undefined}>{s}</span>
                 </button>
               </li>
             );
@@ -709,7 +897,7 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
         : TECHNIQUES.filter((t) => t.category === filter);
     return normalizedQuery
       ? base.filter((t) =>
-          `${t.name} ${t.short} ${t.steps.join(' ')}`
+          `${t.name} ${t.short} ${t.steps.join(' ')} ${t.nameBn} ${t.shortBn} ${t.stepsBn.join(' ')}`
             .toLowerCase()
             .includes(normalizedQuery),
         )
@@ -732,7 +920,7 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
     () =>
       normalizedQuery
         ? MEDITATIONS.filter((meditation) =>
-            `${meditation.title} ${meditation.description}`
+            `${meditation.title} ${meditation.description} ${MEDITATIONS_BN[meditation.id]?.title ?? ''} ${MEDITATIONS_BN[meditation.id]?.description ?? ''}`
               .toLowerCase()
               .includes(normalizedQuery),
           )
@@ -884,7 +1072,7 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
                 active={filter === c.id}
                 onClick={() => setFilter(c.id)}
               >
-                {tr(c.label, { all: 'সব', breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি শিথিলকরণ', mindfulness: 'মননশীলতা', cbt: 'CBT দক্ষতা' }[c.id])}
+                {tr(c.label, c.labelBn)}
               </Chip>
             ))}
           </div>

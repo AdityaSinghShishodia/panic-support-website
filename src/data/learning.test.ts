@@ -89,13 +89,20 @@ describe('web-sourced notes (#128)', () => {
 });
 
 describe('in-app reader documents', () => {
-  it('builds resource sections only from existing summary/key points/reflection', () => {
+  it('builds resource chapters in both languages, not overview only', () => {
     const r = LEARNING_RESOURCES[0];
     const doc = resourceToReaderDocument(r);
-    expect(doc.sections.map((s) => s.id)).toEqual(['overview', 'key-points', 'reflect']);
+    expect(doc.sections[0].id).toBe('overview');
+    expect(doc.sections.length).toBeGreaterThanOrEqual(7);
+    expect(doc.sections[doc.sections.length-2].id).toBe('key-points');
+    expect(doc.sections[doc.sections.length-1].id).toBe('reflect');
     expect(doc.sections[0].paragraphsEn).toEqual(r.summary);
     expect(doc.sections[0].paragraphsBn).toEqual(r.summaryBn);
-    expect(doc.sections[1].paragraphsEn).toEqual(r.keyPoints);
+    // Every chapter has Bangla text: EN/BN chapter parity.
+    for (const section of doc.sections) {
+      expect(section.paragraphsEn.length).toBeGreaterThan(0);
+      expect(section.paragraphsBn.length).toBeGreaterThan(0);
+    }
     expect(doc.sourceUrl).toBe(r.sourceUrl);
     expect(readerPlainText(doc, 'bn')).toContain(r.summaryBn[0]);
   });
@@ -122,10 +129,55 @@ describe('in-app reader documents', () => {
       ...base,
       abstract: 'First finding sentence here. Second finding sentence follows it.',
     });
-    expect(withAbstract.sections[0].paragraphsEn.join(' ')).toContain('First finding');
+    // Guide chapter first (both languages), abstract chapters after.
+    expect(withAbstract.sections[0].id).toBe('how-to-read');
+    expect(withAbstract.sections[0].paragraphsBn.length).toBeGreaterThan(0);
+    expect(
+      withAbstract.sections.flatMap((x) => x.paragraphsEn).join(' '),
+    ).toContain('First finding');
     const without = articleToReaderDocument({ ...base, abstract: null });
-    expect(without.sections[0].paragraphsEn[0]).toContain('abstract is unavailable');
+    expect(
+      without.sections.flatMap((x) => x.paragraphsEn).join(' '),
+    ).toContain('abstract is unavailable');
     expect(generateMcqRound(without, { lang: 'en' })).toEqual([]);
+  });
+});
+
+describe('all-chapters parity', () => {
+  it('every resource and book has multiple EN+BN chapters', () => {
+    for (const r of LEARNING_RESOURCES) {
+      const doc = resourceToReaderDocument(r);
+      expect(doc.sections.length, r.id).toBeGreaterThanOrEqual(7);
+      for (const section of doc.sections) {
+        expect(section.paragraphsBn.length, `${r.id}/${section.id}`).toBeGreaterThan(0);
+      }
+    }
+    for (const b of BOOK_RECS) {
+      const doc = bookToReaderDocument(b);
+      expect(doc.sections.length, b.id).toBeGreaterThanOrEqual(4);
+      for (const section of doc.sections) {
+        expect(section.paragraphsBn.length, `${b.id}/${section.id}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('structured abstracts become one chapter per heading', () => {
+    const doc = articleToReaderDocument({
+      id: 'MED:2', title: 'Structured', authors: '', journal: 'J',
+      date: '2026-01-01', summary: null, url: 'https://example.org',
+      isPreprint: false,
+      abstract:
+        'BACKGROUND: Panic is common and disabling for many people worldwide. ' +
+        'METHODS: We randomised two hundred adults to treatment or control. ' +
+        'RESULTS: The treatment group improved more than the control group. ' +
+        'CONCLUSIONS: The treatment may help and deserves further study.',
+    });
+    const ids = doc.sections.map((x) => x.id);
+    expect(ids).toContain('abstract-background');
+    expect(ids).toContain('abstract-methods');
+    expect(ids).toContain('abstract-results');
+    expect(ids).toContain('abstract-conclusions');
+    expect(doc.sections[0].paragraphsBn.join(' ')).toContain('সারাংশ');
   });
 });
 

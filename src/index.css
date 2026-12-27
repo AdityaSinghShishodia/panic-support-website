@@ -577,6 +577,22 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Impeccable craft floor: themed browser surfaces + stable numerals. */
+::selection {
+  background-color: color-mix(in srgb, var(--color-glow-400) 35%, transparent);
+}
+
+input,
+textarea {
+  caret-color: var(--color-glow-400);
+}
+
+time,
+output,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

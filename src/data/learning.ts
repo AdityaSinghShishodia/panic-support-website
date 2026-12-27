@@ -6,6 +6,8 @@
  * source where the full material lives.
  */
 
+import { BOOK_CHAPTERS, RESOURCE_CHAPTERS } from './learningChapters';
+
 export interface LearningResource {
   id: string;
   title: string;
@@ -354,6 +356,7 @@ export function resourceToReaderDocument(r: LearningResource): ReaderDocument {
         paragraphsEn: r.summary,
         paragraphsBn: r.summaryBn,
       },
+      ...(RESOURCE_CHAPTERS[r.id] ?? []),
       {
         id: 'key-points',
         titleEn: 'Key takeaways',
@@ -393,6 +396,7 @@ export function bookToReaderDocument(b: BookRec): ReaderDocument {
         paragraphsEn: [b.why],
         paragraphsBn: [b.whyBn],
       },
+      ...(BOOK_CHAPTERS[b.id] ?? []),
       {
         id: 'getting-it',
         titleEn: 'Getting the book',
@@ -447,11 +451,102 @@ export interface ArticleReaderInput {
   isPreprint: boolean;
 }
 
+const ABSTRACT_HEADINGS: Record<string, [string, string]> = {
+  background: ['Background', 'পটভূমি'],
+  introduction: ['Introduction', 'ভূমিকা'],
+  objective: ['Objective', 'উদ্দেশ্য'],
+  objectives: ['Objectives', 'উদ্দেশ্য'],
+  aim: ['Aim', 'লক্ষ্য'],
+  aims: ['Aims', 'লক্ষ্য'],
+  methods: ['Methods', 'পদ্ধতি'],
+  method: ['Method', 'পদ্ধতি'],
+  methodology: ['Methodology', 'পদ্ধতি'],
+  results: ['Results', 'ফলাফল'],
+  findings: ['Findings', 'ফলাফল'],
+  discussion: ['Discussion', 'আলোচনা'],
+  conclusions: ['Conclusions', 'উপসংহার'],
+  conclusion: ['Conclusion', 'উপসংহার'],
+  limitations: ['Limitations', 'সীমাবদ্ধতা'],
+};
+
+/**
+ * Splits an abstract into chapters. Structured abstracts (BACKGROUND: …
+ * METHODS: … RESULTS: …) become one chapter per heading; unstructured
+ * abstracts become a few numbered parts. Nothing is invented — every
+ * paragraph is the abstract text Europe PMC returned.
+ */
+export function abstractChapters(abstract: string): ReaderSection[] {
+  const headingPattern = new RegExp(
+    `(?:^|\\n|\\s)(${Object.keys(ABSTRACT_HEADINGS).join('|')})\\s*[:.]\\s*`,
+    'gi',
+  );
+  const marks: { key: string; start: number; bodyStart: number }[] = [];
+  for (const m of abstract.matchAll(headingPattern)) {
+    marks.push({
+      key: m[1].toLowerCase(),
+      start: m.index ?? 0,
+      bodyStart: (m.index ?? 0) + m[0].length,
+    });
+  }
+  if (marks.length >= 2) {
+    const sections: ReaderSection[] = [];
+    const preamble = abstract.slice(0, marks[0].start).trim();
+    if (preamble.length > 40) {
+      sections.push({
+        id: 'abstract-intro',
+        titleEn: 'Abstract — opening',
+        titleBn: 'সারাংশ — শুরু',
+        paragraphsEn: splitParagraphs(preamble),
+        paragraphsBn: [],
+      });
+    }
+    marks.forEach((mark, i) => {
+      const body = abstract
+        .slice(mark.bodyStart, marks[i + 1]?.start ?? abstract.length)
+        .trim();
+      if (!body) return;
+      const [titleEn, titleBn] = ABSTRACT_HEADINGS[mark.key];
+      sections.push({
+        id: `abstract-${mark.key}`,
+        titleEn: `Abstract — ${titleEn}`,
+        titleBn: `সারাংশ — ${titleBn}`,
+        paragraphsEn: splitParagraphs(body),
+        paragraphsBn: [],
+      });
+    });
+    if (sections.length >= 2) return sections;
+  }
+  const paragraphs = splitParagraphs(abstract);
+  if (paragraphs.length <= 2) {
+    return [
+      {
+        id: 'abstract',
+        titleEn: 'Abstract',
+        titleBn: 'সারাংশ',
+        paragraphsEn: paragraphs,
+        paragraphsBn: [],
+      },
+    ];
+  }
+  const perPart = Math.ceil(paragraphs.length / Math.min(4, paragraphs.length));
+  const sections: ReaderSection[] = [];
+  for (let i = 0; i < paragraphs.length; i += perPart) {
+    const part = sections.length + 1;
+    sections.push({
+      id: `abstract-part-${part}`,
+      titleEn: `Abstract — part ${part}`,
+      titleBn: `সারাংশ — অংশ ${part}`,
+      paragraphsEn: paragraphs.slice(i, i + perPart),
+      paragraphsBn: [],
+    });
+  }
+  return sections;
+}
+
 export function articleToReaderDocument(
   a: ArticleReaderInput,
   otherAbstracts: readonly (string | null)[] = [],
 ): ReaderDocument {
-  const abstractParagraphs = a.abstract ? splitParagraphs(a.abstract) : [];
   const detailLines = [
     a.authors ? `Authors: ${a.authors}` : '',
     a.journal ? `Journal: ${a.journal}` : '',
@@ -469,6 +564,42 @@ export function articleToReaderDocument(
     .filter((x): x is string => Boolean(x))
     .flatMap(splitSentences)
     .filter(usable);
+  // Honest guide chapter in both languages: the app holds the abstract
+  // only, not the full article. Bangla readers get a real Bangla chapter
+  // (what an abstract is, how to read it, what to ask) instead of being
+  // dropped straight into English with no context; the abstract chapters
+  // themselves stay English until AI translation is tapped, and are
+  // labelled as such. No fake Bangla abstract is invented.
+  const guide: ReaderSection = {
+    id: 'how-to-read',
+    titleEn: 'How to read this article',
+    titleBn: 'এই প্রবন্ধটি কীভাবে পড়বেন',
+    paragraphsEn: [
+      'This app holds the abstract only — the short summary the researchers published — not the full article. The chapters after this one are that abstract, split into parts so you can read and listen chapter by chapter.',
+      'As you read, look for four things: what question the researchers asked, who took part, what they found, and what they concluded. One study is one piece of evidence, not personal medical advice.',
+      'Use the AI summary or AI translation below for a plainer version, and the original article link for the full text.',
+    ],
+    paragraphsBn: [
+      'এই অ্যাপে শুধু সারাংশ (abstract) আছে — গবেষকদের প্রকাশিত ছোট সারসংক্ষেপ — পুরো প্রবন্ধ নয়। এর পরের অধ্যায়গুলো সেই সারাংশই, অংশে ভাগ করা, যাতে অধ্যায় ধরে ধরে পড়তে ও শুনতে পারেন। সারাংশের মূল লেখা ইংরেজিতে; নিচের AI অনুবাদ দিয়ে বাংলায় পড়তে পারেন।',
+      'পড়ার সময় চারটি জিনিস খুঁজুন: গবেষকরা কী প্রশ্ন করেছিলেন, কারা অংশ নিয়েছিলেন, কী পেলেন, আর কী সিদ্ধান্তে পৌঁছালেন। একটি গবেষণা প্রমাণের একটি অংশ মাত্র, ব্যক্তিগত চিকিৎসা পরামর্শ নয়।',
+      'সহজ সংস্করণের জন্য নিচের AI সংক্ষেপ বা AI অনুবাদ ব্যবহার করুন, আর পুরো লেখার জন্য মূল প্রবন্ধের লিংক খুলুন।',
+    ],
+  };
+  const abstractSections: ReaderSection[] = a.abstract
+    ? abstractChapters(a.abstract)
+    : [
+        {
+          id: 'abstract',
+          titleEn: 'Abstract',
+          titleBn: 'সারাংশ',
+          paragraphsEn: [
+            'The abstract is unavailable for this article, so there is no article text to read in the app. Use the original article link below to read it at the source.',
+          ],
+          paragraphsBn: [
+            'এই প্রবন্ধের সারাংশ পাওয়া যায়নি, তাই অ্যাপে পড়ার মতো প্রবন্ধের লেখা নেই। নিচের মূল প্রবন্ধের লিংক দিয়ে উৎসে পড়ুন।',
+          ],
+        },
+      ];
   return {
     id: `article:${a.id}`,
     kind: 'article',
@@ -477,21 +608,8 @@ export function articleToReaderDocument(
     sourceLabel: a.journal || 'Europe PMC / PubMed',
     sourceUrl: a.url,
     sections: [
-      {
-        id: 'abstract',
-        titleEn: 'Abstract',
-        titleBn: 'সারাংশ',
-        paragraphsEn: abstractParagraphs.length
-          ? abstractParagraphs
-          : [
-              'The abstract is unavailable for this article, so there is no article text to read in the app. Use the original article link below to read it at the source.',
-            ],
-        paragraphsBn: abstractParagraphs.length
-          ? []
-          : [
-              'এই প্রবন্ধের সারাংশ পাওয়া যায়নি, তাই অ্যাপে পড়ার মতো প্রবন্ধের লেখা নেই। নিচের মূল প্রবন্ধের লিংক দিয়ে উৎসে পড়ুন।',
-            ],
-      },
+      guide,
+      ...abstractSections,
       ...(detailLines.length
         ? [
             {
@@ -505,9 +623,6 @@ export function articleToReaderDocument(
         : []),
     ],
     mcqSourceEn: a.abstract ? splitSentences(a.abstract).filter(usable) : [],
-    // Distractors are real lines from other loaded articles; when none are
-    // loaded, curated key points are used and the question still only asks
-    // which line is from this abstract.
     mcqDistractorEn: [
       ...otherSentences,
       ...LEARNING_RESOURCES.flatMap((x) => x.keyPoints),

@@ -71,6 +71,7 @@ export default function AppHeader({
   title,
   variant = 'app',
   guest = false,
+  compact = false,
   onSignIn,
   onPanic,
   onEmergency,
@@ -79,6 +80,8 @@ export default function AppHeader({
   title?: string | null;
   variant?: 'app' | 'public';
   guest?: boolean;
+  /** Slimmer phone bar (chat shell: every pixel goes to messages). */
+  compact?: boolean;
   onSignIn?: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
@@ -141,7 +144,7 @@ export default function AppHeader({
 
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-night-700/60 bg-night-950/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-      <div className="mx-auto flex h-[3.75rem] max-w-7xl items-center gap-2 px-4 sm:px-6 lg:px-8">
+      <div className={`mx-auto flex max-w-7xl items-center gap-2 px-3 sm:px-6 lg:h-[3.75rem] lg:px-8 ${compact ? 'h-12' : 'h-[3.75rem]'}`}>
         {variant === 'public' ? (
           <span className="flex min-w-0 items-center gap-2">
             <LogoMark size="sm" />
